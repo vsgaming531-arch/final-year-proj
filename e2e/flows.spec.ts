@@ -461,7 +461,7 @@ test('a duplicate can replace the old copy', async ({ page }) => {
 test('archive a session, restore it, and undo a delete', async ({ page }) => {
   await openWithSamples(page, '/sessions');
   const name = 'Compare the October and November boiler logs';
-  const row = page.getByRole('list', { name: 'Sessions' }).getByRole('listitem').filter({ hasText: name });
+  const row = page.locator('.session').filter({ hasText: name });
   await expect(page.getByText(/^Showing 3 of \d+\. Completed, background and unrouted hidden\. Change in Options\.$/)).toBeVisible();
   await page.getByRole('button', { name: `Archive ${name}` }).click();
   await expect(row).toHaveCount(0);
@@ -481,7 +481,7 @@ test('hidden completed sessions can be shown', async ({ page }) => {
   await openState(page, 'Sessions: hidden completed');
   await expect(page.getByText(/^No sessions in progress\. \d+ completed sessions are hidden\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Show completed' }).click();
-  await expect(page.getByRole('list', { name: 'Sessions' }).getByRole('listitem').first()).toBeVisible();
+  await expect(page.locator('.session').first()).toBeVisible();
 });
 
 test('review a worktree, send it for approval, and merge it as another person', async ({ page }) => {

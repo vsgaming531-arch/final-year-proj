@@ -117,7 +117,7 @@ test('no blur sits inside another, and at most three layers blur at once', async
     expect.soft(count, where).toBeGreaterThan(0);
     expect.soft(nested, where).toEqual([]);
   };
-  for (const name of ['Home: normal', 'Documents: normal', 'Chat: preview changes', 'Chat: system change', 'Review: medium risk', 'Agents: agent opened']) {
+  for (const name of ['Home: normal', 'Documents: normal', 'Chat: preview changes', 'Chat: activity shown', 'Skills: skill opened', 'Chat: system change', 'Review: medium risk', 'Agents: agent opened']) {
     await openState(page, name);
     await measure(name);
   }

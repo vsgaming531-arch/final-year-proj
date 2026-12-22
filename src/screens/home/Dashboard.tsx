@@ -2,6 +2,7 @@ import { ArrowUpCircle, Bot, CalendarClock, CircleCheck, FileText, Layers, Messa
 import { useQuery } from '../../api/hooks';
 import type { AttentionItem, Dashboard } from '../../domain/types';
 import { formatWhen, localDay, plural } from '../../domain/words';
+import { Activity } from './Activity';
 import { EmptyState, LinkButton, LoadError, SkeletonRows, StatTile, StatusBadge } from '../../ui/basics';
 
 export function DashboardSection() {
@@ -27,6 +28,7 @@ function Content({ data: d }: { data: Dashboard }) {
         {d.waitingForApproval !== undefined && <StatTile label="Waiting for approval" value={d.waitingForApproval} to="/agents" />}
         <StatTile label="Blocked today" value={d.blockedToday} to={`/audit?type=Blocked&from=${localDay()}`} />
       </div>
+      <Activity />
       <section>
         <h3>Needs attention</h3>
         {d.attention.length === 0 ? <EmptyState icon={CircleCheck} action={<LinkButton to="/chat">Start a chat</LinkButton>}>Nothing needs you right now.</EmptyState> : (

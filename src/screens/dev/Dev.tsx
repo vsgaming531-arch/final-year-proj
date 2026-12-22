@@ -28,7 +28,7 @@ const withDocument = (change: Partial<MockDoc>) => () => mockControl.arrange((db
 });
 const arrange = (change: (db: MockState) => void) => () => mockControl.arrange(change);
 
-const lists = (screen: string, to: string, key: 'system' | 'dashboard' | 'documents' | 'agents' | 'automations' | 'sessions' | 'worktrees' | 'audit' | 'settings', empty = true): Scenario[] =>
+const lists = (screen: string, to: string, key: 'system' | 'dashboard' | 'documents' | 'agents' | 'automations' | 'sessions' | 'worktrees' | 'audit' | 'settings' | 'usage' | 'skills' | 'logs', empty = true): Scenario[] =>
   ([...(empty ? ['empty' as const] : []), 'loading' as const, 'error' as const]).map((state) => ({ name: `${screen}: ${state}`, to, set: { [key]: state } }));
 
 export const SCENARIOS: Scenario[] = [
@@ -40,6 +40,7 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Home: empty dashboard', to: '/', set: { dashboard: 'empty' } },
   { name: 'Home: system error', to: '/', set: { system: 'error' } },
   { name: 'Home: dashboard error', to: '/', set: { dashboard: 'error' } },
+  ...lists('Home: activity', '/', 'usage'),
   { name: 'Home: loading', to: '/', set: { system: 'loading', dashboard: 'loading' } },
   { name: 'Chat: empty', to: '/chat' },
   { name: 'Chat: working', to: '/chat', before: () => run('working', SUMMARISE, REPORT) },
@@ -48,6 +49,9 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Chat: blocked', to: '/chat', before: () => run('blocked', 'Email this note to the pump vendor.') },
   { name: 'Chat: preview changes', to: '/chat', before: () => run('move', 'Sort the files in Reports into folders by month.') },
   { name: 'Chat: run a program', to: '/chat', before: () => run('program', 'Write a small program that totals the Hours column.') },
+  { name: 'Chat: program for an administrator', to: '/chat', role: 'Administrator', before: () => run('program', 'Write a small program that totals the Hours column.') },
+  { name: 'Chat: programs never allowed', to: '/chat', before: () => { mockControl.arrange((db) => { db.programs.policy = 'never'; }); run('program', 'Write a small program that totals the Hours column.'); } },
+  { name: 'Chat: activity shown', to: '/chat?session=note-14', before: () => usePreferences.getState().setActivity(true) },
   { name: 'Chat: system change', to: '/chat', role: 'Administrator', before: () => run('system', 'Keep this computer awake while an agent is working.') },
   { name: 'Documents: normal', to: '/documents' },
   ...lists('Documents', '/documents', 'documents'),
@@ -63,11 +67,18 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Documents: saved from chat', to: '/documents?file=new', before: withDocument({ source: 'chat' }) },
   { name: 'Agents: normal', to: '/agents' },
   ...lists('Agents', '/agents', 'agents'),
+  { name: 'Skills: normal', to: '/agents?tab=skills' },
+  ...lists('Skills', '/agents?tab=skills', 'skills'),
+  { name: 'Skills: suggested', to: '/agents?tab=skills', before: arrange((db) => { db.settings.suggestions = true; }) },
+  { name: 'Skills: skill opened', to: '/agents?tab=skills&skill=read-scans' },
+  { name: 'Skills: needs setup', to: '/agents?tab=skills&skill=boiler-trend' },
+  { name: 'Skills: draft', to: '/agents?tab=skills&skill=check-guards', before: arrange((db) => { db.skills.find((s) => s.id === 'check-guards')!.stage = 'draft'; }) },
   { name: 'Agents: updates waiting', to: '/agents', role: 'Supervisor' },
   { name: 'Agents: agent opened', to: '/agents?open=scan-summariser' },
   { name: 'Agents: suspended agent', to: '/agents?open=purchase-checker' },
   { name: 'Create an agent: test fails', to: '/agents/new?draft=shift-handover-writer', set: { failTest: true } },
   { name: 'Create an agent: normal', to: '/agents/new' },
+  { name: 'Create an agent: changed by someone else', to: '/agents/new?draft=shift-handover-writer', set: { editedElsewhere: true } },
   { name: 'Review: low risk', to: '/agents/meeting-task-lister/review', role: 'Supervisor' },
   { name: 'Review: medium risk', to: '/agents/purchase-checker/review', role: 'Supervisor' },
   { name: 'Review: high risk', to: '/agents/drawing-archiver/review', role: 'Administrator' },
@@ -75,6 +86,7 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Review: your own agent', to: '/agents/spare-parts-lister/review', role: 'Supervisor' },
   { name: 'Automations: normal', to: '/automations' },
   { name: 'Automations: failing', to: '/automations?open=invoice-check' },
+  { name: 'Automations: changed by someone else', to: '/automations?open=inspection-digest', set: { editedElsewhere: true } },
   { name: 'Automations: scheduler off', to: '/automations', before: arrange((db) => { db.schedulerOn = false; }) },
   ...lists('Automations', '/automations', 'automations'),
   { name: 'Sessions: normal', to: '/sessions' },
@@ -88,7 +100,10 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Audit log: normal', to: '/audit' },
   { name: 'Audit log: tampered', to: '/audit', set: { tampered: true } },
   ...lists('Audit log', '/audit', 'audit'),
+  { name: 'Technical logs: normal', to: '/audit?tab=logs' },
+  ...lists('Technical logs', '/audit?tab=logs', 'logs'),
   { name: 'Settings: normal', to: '/settings' },
+  { name: 'Settings: changed by someone else', to: '/settings', role: 'Administrator', set: { editedElsewhere: true } },
   { name: 'Settings: administrator', to: '/settings', role: 'Administrator' },
   ...lists('Settings', '/settings', 'settings', false),
 ];
@@ -103,6 +118,7 @@ export default function Dev() {
     resetChat();
     resetAutomationRuns();
     resetReading();
+    usePreferences.getState().setActivity(false);
     useToasts.getState().toasts.forEach((t) => hideToast(t.id));
     if (s.role) mockControl.setRole(s.role);
     if (s.set) mockControl.set(s.set);

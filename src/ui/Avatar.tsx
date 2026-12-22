@@ -1,3 +1,5 @@
+import { initialsOf } from '../domain/words';
+
 /** Shapes on a 64 by 64 field. */
 const SHAPES = [
   <rect key="square" x="6" y="6" width="52" height="52" rx="15" />,
@@ -33,4 +35,12 @@ export function AgentAvatar({ id, look }: { id: string; look?: 'draft' | 'suspen
       </g>
     </svg>
   );
+}
+
+/** The faces a person can choose from. They are drawn the same way as those of the agents. */
+export const FACES = Array.from({ length: 12 }, (_, i) => `face-${i + 1}`);
+
+/** The face someone chose, or their initials. It only decorates: the name is always beside it. */
+export function PersonAvatar({ name, avatar, small }: { name: string; avatar?: string; small?: boolean }) {
+  return <span className={small ? 'avatar small-avatar' : 'avatar'} aria-hidden>{avatar ? <AgentAvatar id={avatar} /> : initialsOf(name)}</span>;
 }

@@ -1,5 +1,5 @@
 import type { RunResult, TestResult } from '../domain/types';
-import type { Script } from '../api/mock/state';
+import type { MockDoc, MockState, Script, ToolPlan } from '../api/mock/state';
 
 export const SHIFT_JOB = 'Turns a shift log into a one-page handover note, with open problems first.';
 export const SHIFT_DESCRIPTION =
@@ -55,6 +55,19 @@ const MOVES = Array.from({ length: 12 }, (_, i) => {
 });
 const NOTE_STEPS: [string, string][] = [['Reading the scan', 'Read the scan'], ['Finding the key fields', 'Found the key fields'], ['Writing the note', 'Wrote the note']];
 
+const folderOf = (name: string) =>
+  /inspection/i.test(name) ? 'Inspection reports' : /shift/i.test(name) ? 'Shift logs' : /manual/i.test(name) ? 'Pump manuals' : /invoice/i.test(name) ? 'Vendor invoices' : 'Documents';
+const fact = (label: string, value: string | number) => ({ label, value: String(value) });
+/** Names and counts only, never the text itself. */
+export const readingTools = (doc: Pick<MockDoc, 'name' | 'pages' | 'pageCount'>): ToolPlan[] => doc.pages.map(({ page }) => ({
+  doing: `Reading ${doc.name}, page ${page}`, folder: folderOf(doc.name), facts: [fact('File', doc.name), fact('Page', doc.pageCount ? `${page} of ${doc.pageCount}` : page)],
+}));
+export const searchingTool = (pages: number, matches: number): ToolPlan => ({ doing: `Searching ${pages} pages for what matters`, folder: 'Documents', facts: [fact('Pages searched', pages), fact('Matches', matches)] });
+export const writingTool = (name: string): ToolPlan => ({ doing: `Writing ${name}`, folder: 'Documents', facts: [fact('File', name), fact('Saved', 'Only when you choose to')] });
+export const SENDING_TOOL: ToolPlan = { doing: 'Sending Inspection-note-14.docx by email', folder: 'Documents', facts: [fact('File', 'Inspection-note-14.docx'), fact('Rule', 'No file may leave this computer')], blocked: true };
+const LOOKING_TOOL: ToolPlan = { doing: 'Looking at the names of the files', folder: 'Reports', facts: [fact('Files', 86)] };
+const fallback = (db: MockState) => db.docs.find((d) => d.id === 'report-14');
+
 /** Made-up work, so every state of a run can be shown and tested. */
 export const sampleScript: Script = {
   choose(input, db) {
@@ -77,6 +90,16 @@ export const sampleScript: Script = {
     working: 'Inspection report 14', answer: 'Inspection report 14', error: 'Inspection report 15', blocked: 'Send the inspection note',
     move: 'Sort the Reports folder', program: 'Total a column', system: 'Change a system setting',
   },
+  tools(scenario, input, db) {
+    if (scenario === 'blocked') return [[SENDING_TOOL]];
+    if (scenario === 'move') return [[LOOKING_TOOL], []];
+    if (scenario === 'program') return [[{ doing: 'Writing total_column.py', folder: 'Reports', facts: [fact('Program', 'total_column.py'), fact('Lines', 24)] }]];
+    if (scenario === 'system') return [[]];
+    const doc = db.docs.find((d) => d.id === input.file?.docId) ?? db.docs.find((d) => input.scope?.length === 1 && d.id === input.scope[0]) ?? fallback(db);
+    if (!doc) return [[], [], []];
+    return [readingTools(doc), [searchingTool(doc.pageCount ?? doc.pages.length, doc.pages.length)], [writingTool(doc.id === 'report-14' ? 'Inspection-note-14.docx' : `Note-${doc.name.replace(/\.\w+$/, '')}.docx`)]];
+  },
+  words: (input) => (input.file ? 2_180 : 940) + input.text.split(/\s+/).length,
   // The File agent is built in, so it isn't in the list of agents.
   handlers: { working: 'document-helper', answer: 'document-helper', error: 'document-helper', blocked: 'document-helper', program: 'code-writer' },
   answer(input, db): RunResult {
@@ -111,9 +134,9 @@ export const sampleScript: Script = {
     };
   },
   problem: { page: 3, title: 'Page 3 is too dark to read', text: 'The other five pages were read without trouble. To finish the note, scan page 3 again with the lid closed, or continue without it.' },
-  action: (kind, id) =>
-    kind === 'move' ? { kind, id, agent: 'File agent', moves: MOVES }
-    : kind === 'program' ? { kind, id, command: 'python total_column.py "Shift-hours-Dec.xlsx" --column Hours', purpose: 'Adds up the Hours column in Shift-hours-Dec.xlsx.' }
+  action: (kind, id, input) =>
+    kind === 'move' ? { kind, id, agent: 'File agent', moves: /\b(two|three|few)\b/i.test(input.text) ? MOVES.slice(0, 3) : MOVES }
+    : kind === 'program' ? { kind, id, program: 'total_column.py', folder: 'Reports', command: 'python total_column.py "Shift-hours-Dec.xlsx" --column Hours', purpose: 'Adds up the Hours column in Shift-hours-Dec.xlsx.' }
     : { kind, id, title: 'Keep this computer awake while an agent is working', effect: 'The computer won’t go to sleep until the agent has finished. You can turn this off again in the computer’s power settings.' },
   moved: { folder: 'Reports', how: 'Sorted into folders by month and named by pump.' },
   programOutput: 'Rows read: 31\nTotal hours: 1,284',
@@ -128,6 +151,14 @@ export const sampleScript: Script = {
     if (text.includes('meeting') || text.includes('task')) return { name: 'Task list maker', job: 'Turns meeting notes into a list of tasks with names and dates.' };
   },
   automationSteps: [['Opening the folders', 'Opened the folders'], ['Reading the files', 'Read the files'], ['Writing the result', 'Wrote the result']],
+  automationTools(a, db) {
+    const docs = (AUTOMATION_ANSWERS[a.id]?.[1] ?? []).flatMap((f) => db.docs.filter((d) => d.id === f.docId));
+    return [
+      db.agents.find((x) => x.id === a.agentId)?.access.map(({ folder }): ToolPlan => ({ doing: `Opening the folder ${folder}`, folder, facts: [fact('Folder', folder)] })) ?? [],
+      docs.length ? docs.flatMap(readingTools) : [searchingTool(4, 0)],
+      [writingTool(`${a.name}.docx`)],
+    ];
+  },
   automationAnswer(a, db) {
     const [summary, findings, time] = AUTOMATION_ANSWERS[a.id] ?? ['It finished. Nothing needs action.', [], '3 seconds'];
     return {
@@ -140,5 +171,23 @@ export const sampleScript: Script = {
   fileProblem(name) {
     if (/lock|password/i.test(name)) return { status: 'locked', problem: 'This file is locked with a password, so Orchestrator can’t read it yet.' };
     if (/blur|dark/i.test(name)) return { status: 'attention', problem: 'Page 2 is too dark to read. The other pages are fine. Scan page 2 again with the lid closed.' };
+  },
+  skill(fileName) {
+    if (/tidy|sort|change/i.test(fileName)) return { description: 'Puts files into folders by month and names them by pump.', needs: [{ folder: 'Reports', can: ['look', 'change'] }] };
+    return { description: 'Reads the readings in a report and lists the ones above their limit.', needs: [{ folder: 'Inspection reports', can: ['look'] }] };
+  },
+  chatter: [
+    { level: 'Info', source: 'Engine', text: 'Checked the model: ready' },
+    { level: 'Info', source: 'Documents', text: 'Read page 3 of Inspection-report-14.pdf, text="Bearing temperature 82 °C. Limit is 75 °C."' },
+    { level: 'Warning', source: 'Engine', text: 'Memory is above 70 percent' },
+    { level: 'Info', source: 'Scheduler', text: 'Next automation is ready to start' },
+  ],
+  editElsewhere(record) {
+    const r = record as Record<string, unknown>;
+    if ('instructions' in r) r.instructions = `${String(r.instructions)}\n6. Write the date at the top.`;
+    else if ('when' in r) r.when = { kind: 'day', time: '06:45' };
+    else if ('policy' in r) r.policy = 'never';
+    else if ('sensitivity' in r) r.sensitivity = 'Confidential';
+    else if ('suggestions' in r) r.suggestions = !r.suggestions;
   },
 };

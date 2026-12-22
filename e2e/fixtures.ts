@@ -73,8 +73,8 @@ export async function signInAs(page: Page, role: string) {
   await settled(page);
 }
 
-/** Waits for fades and slides, so colours and positions are the final ones. */
-export const still = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+/** Waits for fades and slides, so colours and positions are the final ones. A turning icon never ends, so it isn't waited for. */
+export const still = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 
 const FORBIDDEN = /\b(hash|branch|manifest|tier|model id|llm|prompt|orchestration|sha256)\b/i;
 export async function check(page: Page, where: string) {

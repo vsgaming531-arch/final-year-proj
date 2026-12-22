@@ -97,6 +97,11 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .seg button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-radius:7px;background:transparent;font-weight:500}
 .orc .seg button[aria-pressed="true"]{background:var(--g-on);color:var(--accent)}
 .orc .composer{display:flex;align-items:flex-end;gap:8px;padding:12px;border-color:var(--g-field)}
+.orc .compose-bar{position:sticky;bottom:-16px;z-index:1}
+/* In a low window it would cover the conversation. */
+@media (max-height:499.98px){.orc .compose-bar{position:static}}
+.orc .compose-bar .composer{background:var(--surface)}
+.orc .page:has(>.compose-bar){scroll-padding-bottom:104px}
 .orc .composer:focus-within{border-color:var(--accent);box-shadow:var(--glass-shadow),0 0 0 2px var(--accent)}
 .orc .composer textarea{flex:1;min-width:0;height:44px;padding:10px 4px;border:0;background:transparent;resize:none;outline:none}
 .orc .bar{height:6px;border-radius:3px;background:var(--g-sunk);box-shadow:inset 0 0 0 1px var(--glass-line);overflow:hidden}
@@ -262,6 +267,26 @@ html.orc,.orc body,.orc #root{height:100%;overflow:hidden}
 .orc .filters>div>.label{font-size:14px;color:var(--g-muted);margin-bottom:4px}
 .orc .filters input[type=search]{width:168px}
 .orc .filters .field{height:44px;width:auto;min-width:160px;max-width:100%}
+/* What the agent did. The cards sit inside a group, so they are rows of it and not boxes of their own. */
+.orc .tools .expand{padding:8px 24px;gap:12px}
+.orc .tool{animation:orc-fade 160ms ease-out}
+.orc .tool .facts{padding:4px 24px 20px 56px}
+.orc .glass-flat.pad>.tools{margin:0 -24px;border-block:1px solid var(--glass-line)}
+.orc .turning{animation:orc-turn 1.2s linear infinite}
+@keyframes orc-turn{to{transform:rotate(360deg)}}
+/* The panel to the right of Chat. It has its own scrolling, so the conversation stays where it is. */
+.orc .beside{flex:none;width:340px;min-height:0;display:flex;flex-direction:column;gap:16px;padding:24px 0 0 24px;border-left:1px solid var(--glass-line)}
+.orc .beside>.cluster{padding-right:16px}
+.orc .beside .seg{align-self:flex-start}
+.orc .beside .seg button{padding:0 12px}
+.orc .beside-list{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;padding:0 24px 24px 0;border-radius:0 0 20px 0}
+.orc .beside-list .line{padding:14px 0;overflow-wrap:anywhere}
+@media (max-width:1199.98px){.orc .beside{width:300px;padding-left:16px}.orc .beside .seg button{padding:0 9px}.orc .beside-list{padding-right:16px}}
+/* Zoomed in there is no room for both, so the panel lies over the conversation. */
+@media (max-width:899.98px){.orc .beside{position:absolute;inset:0 0 0 auto;width:min(340px,100%);background:var(--surface);border-radius:20px;z-index:2}}
+.orc .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.orc .small-avatar{width:28px;height:28px;font-size:12px}
+.orc .avatar>svg{width:100%;height:100%}
 .orc .popover{position:relative}
 .orc .popover-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:15;width:300px;max-width:calc(100vw - 32px);padding:12px 16px;backdrop-filter:var(--float-filter);animation:orc-fade 160ms ease-out}
 .orc .popover-panel .switch{width:100%}
@@ -308,9 +333,12 @@ html.orc,.orc body,.orc #root{height:100%;overflow:hidden}
 .orc .move span{overflow-wrap:anywhere}
 .orc .scroll{max-height:280px;overflow-y:auto}
 .orc .command{padding:12px 16px;border:1px solid var(--glass-line);border-radius:10px;background:var(--g-sunk);white-space:pre-wrap;overflow-wrap:anywhere}
+.orc .facts>div{display:contents}
 .orc .facts{display:grid;grid-template-columns:minmax(120px,160px) 1fr;gap:8px 16px}
 .orc .perms{display:flex;flex-wrap:wrap;gap:0 24px;padding:0 0 8px 32px}
-.orc .bubble{align-self:flex-end;max-width:78%;padding:14px 18px;border-radius:16px;background:var(--g-sunk);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.orc .asked{align-self:flex-end;display:flex;align-items:flex-end;gap:12px;max-width:82%}
+.orc .asked .stack>.muted{text-align:right}
+.orc .bubble{padding:14px 18px;border-radius:16px;background:var(--g-sunk);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .orc .answer{font-size:16px;line-height:1.6;display:flex;flex-direction:column;gap:14px}
 .orc .drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .orc .setting{display:flex;flex-wrap:wrap;gap:12px 40px}
@@ -360,3 +388,62 @@ html.orc,.orc body,.orc #root{height:100%;overflow:hidden}
 .orc .bullets ::marker{color:var(--accent)}
 .orc .summary{gap:8px;flex-wrap:nowrap}
 @media (min-width:800px){.orc .summary{white-space:nowrap}}
+
+/* Sessions: the row opens the conversation, and the buttons after it organise it. */
+.orc .session{min-height:76px}
+.orc .session .open{display:block;padding:6px 0;min-height:44px;color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.orc .session .open:hover .strong{text-decoration:underline}
+.orc .session .pinned{display:inline;width:15px;height:15px;margin-right:6px;vertical-align:-2px}
+.orc .session .use{width:148px;flex:none;text-align:right}
+.orc .session .state{width:128px}
+.orc .session .actions{gap:4px;flex-wrap:nowrap;align-items:center}
+.orc .session .actions .btn:first-child:not(.btn-icon){margin-right:8px}
+.orc .use-narrow{display:none}
+@media (max-width:1279.98px){
+.orc .session{gap:12px}
+.orc .session .use,.orc .label-wide{display:none}
+.orc .use-narrow{display:block}
+.orc .session .state{width:auto}
+.orc .session .actions .btn:first-child:not(.btn-icon){padding:0;width:44px;margin-right:0}
+}
+
+/* Runs per day on Home. One series, so the bars have the accent colour and need no legend. */
+.orc .slab>.usage{padding:20px 24px 24px;display:flex;flex-direction:column;gap:16px}
+.orc .usage-body{display:flex;flex-wrap:wrap;gap:24px 40px;align-items:center}
+.orc .usage-body>.skel{flex-basis:360px}
+.orc .chart{position:relative;flex:1 1 360px;min-width:0}
+.orc .chart>div{position:relative;border-radius:10px}
+.orc .chart svg{display:block;overflow:visible}
+.orc .chart-bar{fill:var(--accent);transition:opacity 160ms}
+.orc .chart-bar.faded{opacity:.45}
+.orc .chart-floor{stroke:var(--g-field);stroke-width:1}
+.orc .chart text{font-size:13px;fill:var(--g-muted);font-variant-numeric:tabular-nums}
+.orc .chart .chart-value{font-size:14px;font-weight:600;fill:var(--g-text)}
+.orc .chart-tip{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;padding:6px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:var(--float);font-size:14px;line-height:1.35;white-space:nowrap;pointer-events:none}
+.orc .usage-facts{flex:0 1 200px;display:flex;flex-direction:column;gap:14px}
+.orc .usage-facts dd{font-size:17px;font-weight:600;line-height:1.35}
+.orc .usage-facts dd span{font-weight:400}
+.orc .usage-none{padding:28px 0;text-align:center;align-self:center}
+@media (max-width:1099.98px){.orc .usage-facts{flex:1 1 100%;flex-direction:row;flex-wrap:wrap;gap:12px 40px}}
+
+/* Technical logs: dense, because they are scanned and not read. */
+.orc .logs li{display:flex;align-items:baseline;gap:16px;padding:7px 24px;font-size:14px;overflow-wrap:anywhere}
+.orc .log-time{width:150px;flex:none}
+.orc .log-level{width:84px;flex:none}
+.orc .log-level .badge{min-height:22px;padding:0 9px;font-size:13px}
+.orc .log-source{width:120px;flex:none}
+@media (max-width:899.98px){.orc .logs li{flex-wrap:wrap;gap:4px 16px}.orc .logs .grow{flex-basis:100%}}
+
+/* The faces a person can choose from. */
+.orc .faces{display:flex;flex-wrap:wrap;gap:8px}
+.orc .face{position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:16px;border:1px solid var(--glass-line);background:var(--g-well);cursor:pointer}
+.orc .face input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.orc .face .avatar{width:40px;height:40px;background:none}
+.orc .face:hover{border-color:var(--g-field)}
+.orc .face:has(input:checked){border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.orc .face:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
+
+.orc .entry-who{display:flex;align-items:center;gap:10px;width:176px;flex:none}
+
+/* At 200% zoom a long row of choices goes onto a second line. */
+@media (max-width:699.98px){.orc .seg{flex-wrap:wrap;max-width:100%}}

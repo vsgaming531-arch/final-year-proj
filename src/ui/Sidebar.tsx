@@ -3,11 +3,13 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEv
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { useApi, useSession } from '../api/hooks';
 import { messageOf } from '../api/OrchestratorApi';
-import { plural } from '../domain/words';
+import type { User } from '../domain/types';
+import { initialsOf, plural } from '../domain/words';
 import { useAutomationsRunning } from '../state/automations';
 import { markChatStopped, useChatRunning } from '../state/chat';
 import { showToast, usePreferences } from '../state/ui';
 import { clearUserState } from '../state/user';
+import { PersonAvatar } from './Avatar';
 import { Button } from './basics';
 import { Confirm } from './overlays';
 
@@ -99,14 +101,13 @@ function StopAllButton({ open }: { open: boolean }) {
   );
 }
 
-function UserMenu({ open, name, role, working }: { open: boolean; name: string; role: string; working: number }) {
+function UserMenu({ open, user: { name, avatar }, role, working }: { open: boolean; user: User; role: string; working: number }) {
   const api = useApi();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [place, setPlace] = useState<CSSProperties | null>(null);
   /** How many agents were working when the question was asked, so it doesn't change while they stop. */
   const [asking, setAsking] = useState(0);
-  const initials = name.split(' ').map((w) => w[0]).join('').slice(0, 2);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -161,8 +162,8 @@ function UserMenu({ open, name, role, working }: { open: boolean; name: string; 
   return (
     <div className="who-line">
       <button type="button" ref={button} className="who" aria-haspopup="menu" aria-expanded={shown} aria-controls={shown ? id : undefined}
-        {...(open ? {} : { 'aria-label': `${name}, ${role}, ${initials}`, 'data-tip': `${name}, ${role}` })} onClick={() => (shown ? close() : show())}>
-        <span className="avatar" aria-hidden>{initials}</span>
+        {...(open ? {} : { 'aria-label': avatar ? `${name}, ${role}` : `${name}, ${role}, ${initialsOf(name)}`, 'data-tip': `${name}, ${role}` })} onClick={() => (shown ? close() : show())}>
+        <PersonAvatar name={name} avatar={avatar} />
         {open && <span style={{ minWidth: 0 }}><span className="block strong">{name}</span><span className="muted small">{role}</span></span>}
       </button>
       {place && (
@@ -199,7 +200,7 @@ export function Sidebar({ open, toggle }: { open: boolean; toggle: () => void })
         <div className="nav-end">
           {working > 0 && <StopAllButton open={open} />}
           <NavItem to="/settings" name="Settings" icon={SlidersHorizontal} open={open} />
-          {session && <UserMenu open={open} name={session.user.name} role={session.role} working={working} />}
+          {session && <UserMenu open={open} user={session.user} role={session.role} working={working} />}
         </div>
         {tip}
       </nav>

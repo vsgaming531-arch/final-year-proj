@@ -2,10 +2,12 @@ import { Check, CircleX, FileUp, Lock, Plus, RotateCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { refreshAll, useAction, useApi, useQuery, useSession } from '../../api/hooks';
-import { messageOf } from '../../api/OrchestratorApi';
+import { isConflict, messageOf } from '../../api/OrchestratorApi';
 import type { AccessRule, Draft, FolderAccess, Permission, TestResult } from '../../domain/types';
 import { canAdminister, canApprove, firstName, permissionIn, PERMISSION_WORDS, PERMISSIONS, plural } from '../../domain/words';
+import { showToast } from '../../state/ui';
 import { ActionError, AdvancedPanel, Badge, Banner, Button, Checkbox, LinkButton, LoadError, Loading, NoLine, Note, SelectField, Stepper, Switch, TextArea, TextField, YesLine } from '../../ui/basics';
+import { ConflictBanner } from '../../ui/conflict';
 import { FileButton } from '../../ui/files';
 import { Page } from '../../ui/Shell';
 import { AddAccess } from '../settings/AccessRows';
@@ -44,6 +46,13 @@ export function CreateAgent() {
     setStep(to);
     document.getElementById('main')?.focus();
   };
+  /** Counts the times the draft was read again, so the fields show the new text. */
+  const [reads, setReads] = useState(0);
+  const reload = async () => {
+    const latest = await api.getDraft(draft!.id);
+    useDraft(latest);
+    setReads((n) => n + 1);
+  };
   const useDraft = (d: Draft) => {
     setDraft(d);
     // A changed draft has to be tested again.
@@ -65,8 +74,8 @@ export function CreateAgent() {
           <div className="cols" style={{ flex: 1 }}>
             <div className="wide">
               {sentTo ? <Sent to={sentTo} />
-                : step === 0 || !draft ? <Describe draft={draft} onDraft={(d) => { useDraft(d); go(1); }} />
-                : step === 1 ? <ReviewDraft key={draft.id} draft={draft} onSaved={useDraft} onBack={() => go(0)} onNext={() => go(2)} />
+                : step === 0 || !draft ? <Describe key={reads} draft={draft} onReload={reload} onDraft={(d) => { useDraft(d); go(1); }} />
+                : step === 1 ? <ReviewDraft key={`${draft.id}-${reads}`} draft={draft} onReload={reload} onSaved={useDraft} onBack={() => go(0)} onNext={() => go(2)} />
                 : step === 2 ? <TestDraft draft={draft} passed={passed} onPassed={setPassed} onBack={() => go(1)} onNext={() => go(3)} />
                 : <Send draft={draft} onBack={() => go(2)} onSent={(name) => { setSentTo(name); document.getElementById('main')?.focus(); }} />}
             </div>
@@ -81,7 +90,7 @@ function Footer({ note, children }: { note: string; children: React.ReactNode })
   return <div className="cluster rule"><p className="muted grow">{note}</p>{children}</div>;
 }
 
-function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft) => void }) {
+function Describe({ draft, onReload, onDraft }: { draft: Draft | null; onReload: () => Promise<void>; onDraft: (d: Draft) => void }) {
   const api = useApi();
   const rules = useQuery((a) => a.access());
   const session = useSession().data;
@@ -90,11 +99,11 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
   const [access, setAccess] = useState<FolderAccess[]>(draft?.access ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const write = async (skillFile?: string) => {
+  const write = async (skillFile?: string, asCopy = false) => {
     setBusy(true);
     setError(undefined);
     try {
-      const made = await api.createDraft({ description: description.trim(), access, skillFile, replaces: skillFile ? undefined : draft?.id });
+      const made = await api.createDraft({ description: description.trim(), access, skillFile, ...(!skillFile && !asCopy && draft && { replaces: draft.id, rev: draft.rev }) });
       refreshAll();
       onDraft(made);
     } catch (e) {
@@ -154,7 +163,7 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
         <div className="grow" style={{ minWidth: 260 }}><h2 style={{ fontSize: 16 }}>Import a skill file</h2><p className="muted">An imported skill starts as a draft. It must pass the tests and be approved like any other agent.</p></div>
         <FileButton accept=".md,.yaml,.yml,.zip,.skill" onFiles={([f]) => void write(f!.name)}><FileUp aria-hidden />Import a skill file</FileButton>
       </section>
-      <ActionError error={error} />
+      {isConflict(error) ? <ConflictBanner busy={busy} onReload={() => void onReload().catch(setError)} onCopy={() => void write(undefined, true)} /> : <ActionError error={error} />}
       <Footer note="Next, you check the draft before anything runs."><LinkButton to="/agents">Cancel</LinkButton><Button kind="primary" busy={busy} disabled={!description.trim()} onClick={() => write()}>{busy ? 'Writing the draft...' : 'Write the draft'}</Button></Footer>
     </div>
   );
@@ -172,7 +181,7 @@ function PermissionList({ access }: { access: FolderAccess[] }) {
   );
 }
 
-function ReviewDraft({ draft, onSaved, onBack, onNext }: { draft: Draft; onSaved: (d: Draft) => void; onBack: () => void; onNext: () => void }) {
+function ReviewDraft({ draft, onReload, onSaved, onBack, onNext }: { draft: Draft; onReload: () => Promise<void>; onSaved: (d: Draft) => void; onBack: () => void; onNext: () => void }) {
   const api = useApi();
   const [part, setPart] = useState(0);
   const [checked, setChecked] = useState([false, false, false]);
@@ -192,10 +201,22 @@ function ReviewDraft({ draft, onSaved, onBack, onNext }: { draft: Draft; onSaved
     setError(undefined);
     try {
       if (name.trim() !== draft.name || instructions !== draft.instructions) {
-        onSaved(await api.updateDraft(draft.id, { name: name.trim(), instructions }));
+        onSaved(await api.updateDraft(draft.id, { name: name.trim(), instructions }, draft.rev));
         refreshAll();
       }
       onNext();
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
+  /** Makes a second draft from what is on the screen, and leaves the other one as it is. */
+  const keepCopy = async () => {
+    setBusy(true);
+    try {
+      onSaved(await api.createDraft({ description: draft.description, access: draft.access, copyOf: { name: name.trim() || draft.name, job: draft.job, instructions } }));
+      refreshAll();
+      showToast(`Your version is kept as ${name.trim() || draft.name} copy.`);
     } catch (e) {
       setError(e);
       setBusy(false);
@@ -219,7 +240,7 @@ function ReviewDraft({ draft, onSaved, onBack, onNext }: { draft: Draft; onSaved
           {part === 2 && <><h2 style={{ fontSize: 16 }}>What it can access</h2><PermissionList access={draft.access} /><button type="button" className="link-btn start" onClick={onBack}>Change the folders</button></>}
         </div>
       </div>
-      <ActionError error={error} />
+      {isConflict(error) ? <ConflictBanner busy={busy} onReload={() => void onReload().catch(setError)} onCopy={() => void keepCopy()} /> : <ActionError error={error} />}
       <Footer note={left ? `Tick the ${left === 1 ? 'last part' : `${left} parts left`} to continue.` : 'All parts checked.'}>
         <Button onClick={onBack}>Back</Button><Button kind="primary" busy={busy} disabled={left > 0 || !name.trim() || !instructions.trim()} onClick={next}>Continue to testing</Button>
       </Footer>

@@ -1,27 +1,41 @@
 import { AlertTriangle, ChevronDown, Download, ScrollText, ShieldCheck } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useAction, useApi, useQuery } from '../../api/hooks';
+import { useAction, useApi, useQuery, useSession } from '../../api/hooks';
 import { messageOf } from '../../api/OrchestratorApi';
 import { AUDIT_TYPES, type AuditFilter, type AuditReport, type Entry } from '../../domain/types';
-import { formatWhen, plural } from '../../domain/words';
+import { canReadLogs, formatWhen, plural } from '../../domain/words';
 import { showToast } from '../../state/ui';
-import { ActionError, Badge, Button, EmptyState, LoadError, SelectField, SkeletonRows, StatusBadge, Switch, TextField } from '../../ui/basics';
+import { ActionError, Badge, Button, EmptyState, LoadError, SelectField, SkeletonRows, StatusBadge, Switch, Tabs, TextField } from '../../ui/basics';
+import { PersonAvatar } from '../../ui/Avatar';
+import { download } from '../../ui/files';
 import { Page } from '../../ui/Shell';
+import { TechnicalLogs } from './TechnicalLogs';
 
-/** Hands a text file to the computer's own save location. */
-function download({ name, text }: { name: string; text: string }) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+type Tab = 'history' | 'logs';
+export function AuditLog() {
+  const [params, setParams] = useSearchParams();
+  const role = useSession().data?.role;
+  const [advanced, setAdvanced] = useState(false);
+  // For everyone else there is only the history, so there is nothing to switch between.
+  const maySeeLogs = !!role && canReadLogs(role);
+  const tab: Tab = maySeeLogs && params.get('tab') === 'logs' ? 'logs' : 'history';
+  return (
+    <Page title="Audit log">
+      <div className="cluster" style={{ minHeight: 44 }}><h1 className="grow">Audit log</h1>{tab === 'history' && <Switch label="Advanced" on={advanced} onChange={setAdvanced} />}</div>
+      {!maySeeLogs ? <History advanced={advanced} /> : (
+        <Tabs<Tab> label="Audit log" value={tab} onChange={(t) => setParams(t === 'logs' ? { tab: t } : {}, { replace: true })} tabs={[{ value: 'history', label: 'History' }, { value: 'logs', label: 'Technical logs' }]}>
+          {tab === 'logs' ? <TechnicalLogs /> : <History advanced={advanced} />}
+        </Tabs>
+      )}
+    </Page>
+  );
 }
 
-export function AuditLog() {
+/** The record that can't be changed without it showing. */
+function History({ advanced }: { advanced: boolean }) {
   const api = useApi();
   const [params, setParams] = useSearchParams();
-  const [advanced, setAdvanced] = useState(false);
   const [checked, setChecked] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
@@ -34,7 +48,8 @@ export function AuditLog() {
   if (query.data) last.current = query.data;
   const report = query.data ?? last.current;
 
-  const people = useQuery((a) => a.settings()).data?.people.map((p) => p.name) ?? [];
+  const everyone = useQuery((a) => a.settings()).data?.people ?? [];
+  const people = everyone.map((p) => p.name);
   const save = useAction((a) => a.saveReport(filter).then((file) => { download(file); showToast(`${file.name} is saved in your downloads.`); }));
   const change = (key: keyof AuditFilter, value: string) => {
     const next = new URLSearchParams(params);
@@ -58,8 +73,7 @@ export function AuditLog() {
   const saveButton = <Button busy={save.busy} onClick={() => save.go()}><Download aria-hidden />Save report</Button>;
 
   return (
-    <Page title="Audit log">
-      <div className="cluster" style={{ minHeight: 44 }}><h1 className="grow">Audit log</h1><Switch label="Advanced" on={advanced} onChange={setAdvanced} /></div>
+    <>
       {query.error ? <LoadError title="The history couldn’t be opened" error={query.error} retry={query.retry} />
         : !report ? <><p role="status" className="muted">Opening the history...</p><SkeletonRows /></>
         : (
@@ -75,12 +89,12 @@ export function AuditLog() {
               {report.verify === 'complete' && <div className="push">{saveButton}</div>}
             </div>
             <p className="sr" role="status">{query.data && `${report.entries.length} ${report.entries.length === 1 ? 'entry' : 'entries'} shown`}</p>
-            {report.entries.length > 0 ? <ul className="glass-flat list" aria-label="History">{report.entries.map((e) => <EntryRow key={e.id} entry={e} advanced={advanced} />)}</ul>
+            {report.entries.length > 0 ? <ul className="glass-flat list" aria-label="History">{report.entries.map((e) => <EntryRow key={e.id} entry={e} advanced={advanced} avatar={everyone.find((p) => p.id === e.whoId)?.avatar} />)}</ul>
               : filtered ? <EmptyState icon={ScrollText} action={<Button onClick={() => setParams({}, { replace: true })}>Show everything</Button>}>Nothing in the history matches these filters.</EmptyState>
               : <EmptyState icon={ScrollText} action={<Button onClick={verify}>Check again</Button>}>Nothing has been recorded yet.</EmptyState>}
           </>
         )}
-    </Page>
+    </>
   );
 }
 
@@ -100,14 +114,14 @@ function Status({ report, checked, checking, onVerify, saveButton }: { report: A
   );
 }
 
-function EntryRow({ entry: e, advanced }: { entry: Entry; advanced: boolean }) {
+function EntryRow({ entry: e, advanced, avatar }: { entry: Entry; advanced: boolean; avatar?: string }) {
   const [open, setOpen] = useState(false);
   const panel = `entry-${e.id}`;
   return (
     <li style={e.changedLater ? { background: 'var(--red-soft)' } : undefined}>
       <button type="button" className="expand" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => setOpen(!open)}>
         <span className="muted when">{formatWhen(e.at)}</span>
-        <span className="strong" style={{ width: 136, flex: 'none' }}>{e.who}</span>
+        <span className="strong entry-who"><PersonAvatar small name={e.who} avatar={avatar} />{e.who}</span>
         <span className="grow" style={{ flexBasis: 200 }}>{e.what}</span>
         {advanced && <span className="mono muted"><span className="sr">Fingerprint </span>{e.fingerprint.slice(0, 9)}</span>}
         {e.changedLater ? <Badge tone="bad">Changed later</Badge> : <StatusBadge status={e.result} />}

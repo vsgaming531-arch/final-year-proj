@@ -2,15 +2,19 @@ import { Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAction, useQuery, useSession } from '../../api/hooks';
-import { ROLES, type Role, type SettingsChange } from '../../domain/types';
+import { isConflict } from '../../api/OrchestratorApi';
+import { ROLES, type Person, type Role, type SettingsChange } from '../../domain/types';
 import { canAdminister, plural } from '../../domain/words';
 import { setFullScreen, useFullScreen } from '../../state/fullscreen';
 import { showToast, usePreferences, type ThemeChoice } from '../../state/ui';
 import { ActionError, Badge, Button, LoadError, Loading, Segmented, SelectField, Switch, TextField } from '../../ui/basics';
+import { FACES, PersonAvatar } from '../../ui/Avatar';
+import { ConflictDialog, useSavedRev } from '../../ui/conflict';
 import { FileButton } from '../../ui/files';
 import { Confirm, Dialog } from '../../ui/overlays';
 import { Page } from '../../ui/Shell';
 import { AccessRows } from './AccessRows';
+import { ProgramRows } from './Programs';
 
 function Section({ id, title, text, action, children }: { id: string; title: string; text: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -25,7 +29,8 @@ export function Settings() {
   const settings = useQuery((api) => api.settings());
   const session = useSession().data;
   const fullScreen = useFullScreen((s) => s.on);
-  const change = useAction((api, c: SettingsChange) => api.changeSettings(c));
+  const saved = useSavedRev();
+  const save = useAction(async (api, c: SettingsChange) => saved.save('settings', await api.changeSettings(c, settings.data!.rev)));
   const { theme, setTheme, reduceMotion, setReduceMotion, reduceTransparency, setReduceTransparency } = usePreferences();
   const [advanced, setAdvanced] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -44,15 +49,24 @@ export function Settings() {
     setParams({}, { replace: true });
   }, [s, show, setParams]);
 
+  // Until the new version is read, another change would be based on the old one.
+  const change = { ...save, busy: save.busy || (!!s && saved.behind('settings', s.rev)) };
   const apply = async (c: SettingsChange, done: string) => {
-    if (await change.go(c)) showToast(done);
+    saved.mine.current = inWords(c, s?.people ?? []);
+    const ok = await change.go(c);
+    if (ok) showToast(done);
+    return ok;
   };
+  const reload = () => { change.clearError(); settings.retry(); };
+  const me = s?.people.find((p) => p.id === session?.user.id);
   return (
     <Page title="Settings">
       <div className="cluster"><h1 className="grow">Settings</h1><Switch label="Advanced" on={advanced} onChange={setAdvanced} /></div>
-      <ActionError error={change.error} />
+      {!isConflict(change.error) && <ActionError error={change.error} />}
+      <ConflictDialog error={change.error} mine={saved.mine.current} onReload={reload} />
       {!s ? (settings.error ? <LoadError title="Settings couldn’t be opened" error={settings.error} retry={settings.retry} /> : <Loading text="Opening settings..." />) : (
         <>
+          {me && <Section id="profile" title="Profile" text="Your name and picture are on your messages and in the audit log."><Profile key={me.id} person={me} busy={change.busy} onSave={(name, avatar) => apply({ kind: 'profile', name, avatar }, 'Your profile is saved.')} /></Section>}
           <Section id="models" title="Models" text="A model is the part that reads and writes for you. All of them run on this computer."
             action={<FileButton onFiles={([f]) => void apply({ kind: 'addModel', fileName: f!.name, sizeMB: f!.size / 1_000_000 }, `${f!.name} is added.`)}><Upload aria-hidden />Add from a file</FileButton>}>
             {s.models.length === 0 && <p className="row muted" style={{ minHeight: 64 }}>No models yet. Add one from a file.</p>}
@@ -77,6 +91,7 @@ export function Settings() {
           <Section id="folder-access" title="Folder access" text={admin ? 'Agents can only open these folders and use these apps, and only in the ways ticked here.' : 'Agents can only open these folders and use these apps. Only administrators can change this.'}>
             <AccessRows editable={admin} />
           </Section>
+          {admin && <Section id="allowed-programs" title="Allowed programs" text="Programs always run in the sealed area, which has no internet. Adding one needs your password."><ProgramRows /></Section>}
           <Section id="documents" title="Documents" text="Documents are kept on this computer, so you can ask about them later.">
             <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Save files from Chat</span><span className="muted small">Files you attach in Chat are kept in Documents</span></span>
               <Switch hideLabel label="Save files from Chat" on={s.documents.saveFromChat} disabled={change.busy} onChange={(on) => void apply({ kind: 'saveFromChat', on }, on ? 'Files from Chat are saved to Documents.' : 'Files from Chat are no longer saved.')} /></div>
@@ -104,33 +119,78 @@ export function Settings() {
           </Section>
           {emptying && (
             <Confirm danger title="Empty the recycle folder?" keep="Keep the files" act={`Delete ${plural(s.storage.recycleFiles, 'file')} for good`} onClose={() => setEmptying(false)}
-              onConfirm={() => apply({ kind: 'emptyRecycle' }, 'The recycle folder is empty.')}>
+              onConfirm={async () => { await apply({ kind: 'emptyRecycle' }, 'The recycle folder is empty.'); }}>
               <p>{plural(s.storage.recycleFiles, 'file')} ({s.storage.recycleSize}) will be deleted for everyone in {session?.workspace}. This can’t be undone.</p>
             </Confirm>
           )}
         </>
       )}
-      {adding && <AddPerson onClose={() => setAdding(false)} />}
+      {adding && s && <AddPerson taken={s.people} onClose={() => setAdding(false)} onAdd={(name, role) => apply({ kind: 'addPerson', name, role }, `${name} is added as ${role}.`)} />}
     </Page>
   );
 }
 
-function AddPerson({ onClose }: { onClose: () => void }) {
+/** A change in plain words, for the copy someone keeps when it couldn't be saved. */
+function inWords(c: SettingsChange, people: Person[]): string {
+  const onOff = (on: boolean) => (on ? 'On' : 'Off');
+  switch (c.kind) {
+    case 'role': return `Role of ${people.find((p) => p.id === c.userId)?.name}: ${c.role}`;
+    case 'addPerson': return `New person: ${c.name}, ${c.role}`;
+    case 'addModel': return `New model from the file ${c.fileName}`;
+    case 'emptyRecycle': return 'Empty the recycle folder';
+    case 'suggestions': return `Let agents suggest better instructions: ${onOff(c.on)}`;
+    case 'saveFromChat': return `Save files from Chat: ${onOff(c.on)}`;
+    case 'keepRemoved': return `Keep removed documents: ${c.days} days`;
+    case 'profile': return `Display name: ${c.name}`;
+  }
+}
+
+function Profile({ person, busy, onSave }: { person: Person; busy: boolean; onSave: (name: string, avatar?: string) => Promise<boolean> }) {
+  const [name, setName] = useState(person.name);
+  const [avatar, setAvatar] = useState(person.avatar);
+  const [error, setError] = useState('');
+  const changed = name.trim() !== person.name || avatar !== person.avatar;
+  return (
+    <form className="pad stack g16" noValidate onSubmit={(e) => {
+      e.preventDefault();
+      if (!name.trim()) return setError('Enter the name others should see.');
+      void onSave(name.trim(), avatar);
+    }}>
+      <div style={{ maxWidth: 360 }}><TextField label="Display name" value={name} error={error} autoComplete="off" onChange={(e) => { setName(e.target.value); setError(''); }} help="You also use this name to log in." /></div>
+      <fieldset>
+        <legend className="label">Picture</legend>
+        <div className="faces">
+          {[undefined, ...FACES].map((face, i) => (
+            <label className="face" key={face ?? 'initials'}>
+              <input type="radio" name="face" checked={avatar === face} onChange={() => setAvatar(face)} />
+              <span className="sr">{face ? `Face ${i}` : 'Your initials'}</span>
+              <PersonAvatar name={name.trim() || person.name} avatar={face} />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <Button kind="primary" type="submit" className="start" busy={busy} disabled={!changed}>Save profile</Button>
+    </form>
+  );
+}
+
+function AddPerson({ taken, onClose, onAdd }: { taken: Person[]; onClose: () => void; onAdd: (name: string, role: Role) => Promise<boolean> }) {
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role>('Office staff');
   const [error, setError] = useState('');
-  const add = useAction((api) => api.changeSettings({ kind: 'addPerson', name: name.trim(), role }));
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!name.trim()) return setError('Enter a name to continue.');
-    if (!(await add.go())) return;
-    showToast(`${name.trim()} is added as ${role}.`);
+    if (taken.some((p) => p.name.toLowerCase() === name.trim().toLowerCase())) return setError('Someone here already has this name.');
+    setBusy(true);
+    // The page behind says what went wrong when it couldn't be added.
+    await onAdd(name.trim(), role);
     onClose();
   };
   return (
-    <Dialog title="Add a person" onClose={onClose} onSubmit={submit} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" busy={add.busy}>Add this person</Button></>}>
+    <Dialog title="Add a person" onClose={onClose} onSubmit={submit} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" busy={busy}>Add this person</Button></>}>
       <TextField label="Name" value={name} error={error} onChange={(e) => setName(e.target.value)} />
       <SelectField label="Role" value={role} onChange={(r) => setRole(r as Role)} options={ROLES.map((r) => ({ value: r, label: r }))} />
-      <ActionError error={add.error} />
     </Dialog>
   );
 }

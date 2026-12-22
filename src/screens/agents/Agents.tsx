@@ -5,10 +5,11 @@ import { useAction, useQuery, useSession } from '../../api/hooks';
 import type { Agent, AgentStatus, FolderAccess, UpdateBatch, User } from '../../domain/types';
 import { canApprove, plural } from '../../domain/words';
 import { showToast } from '../../state/ui';
-import { ActionError, Badge, Button, LoadError, Popover, type Tone } from '../../ui/basics';
+import { ActionError, Badge, Button, LoadError, Popover, Tabs, type Tone } from '../../ui/basics';
 import { Page } from '../../ui/Shell';
-import { AgentAvatar } from './AgentAvatar';
+import { AgentAvatar } from '../../ui/Avatar';
 import { AgentDrawer } from './AgentDrawer';
+import { Skills } from './Skills';
 
 const TONE: Record<AgentStatus, Tone> = { Live: 'ok', Draft: 'neutral', 'Waiting for approval': 'warn', Suspended: 'bad' };
 const PLACE: Partial<Record<AgentStatus, number>> = { Live: 1, Draft: 2 };
@@ -28,7 +29,30 @@ const useAgents = () => useQuery(async (api) => {
   return { agents, waiting: home?.attention.flatMap((x) => (x.kind === 'review' ? [x.id] : [])) ?? [] };
 });
 
+type Tab = 'agents' | 'skills';
 export function Agents() {
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = params.get('tab') === 'skills' ? 'skills' : 'agents';
+  const skills = tab === 'skills';
+  return (
+    <Page title={skills ? 'Skills' : 'Agents'}>
+      <div>
+        <div className="cluster" style={{ gap: 8 }}>
+          <h1>{skills ? 'Skills' : 'Your agents'}</h1>
+          <Popover key={tab} iconOnly icon={Info} label={skills ? 'About skills' : 'About agents'}>
+            <p>{skills ? 'A skill is a set of steps for one kind of task. An agent can only follow it in folders it was approved for.' : 'An agent is a helper set up for one job. It can only use the folders and actions it was approved for.'}</p>
+          </Popover>
+        </div>
+        <p className="muted">{skills ? 'Steps your agents can follow.' : 'Agents created on this computer.'}</p>
+      </div>
+      <Tabs<Tab> label="Agents and skills" value={tab} onChange={(t) => setParams(t === 'skills' ? { tab: t } : {}, { replace: true })} tabs={[{ value: 'agents', label: 'Agents' }, { value: 'skills', label: 'Skills' }]}>
+        {skills ? <Skills /> : <AgentGrid />}
+      </Tabs>
+    </Page>
+  );
+}
+
+function AgentGrid() {
   const query = useAgents();
   const updates = useQuery((api) => api.listUpdates());
   const session = useSession().data;
@@ -44,14 +68,7 @@ export function Agents() {
   const shown = agents && inOrder(agents.filter((a) => a.name.toLowerCase().includes(wanted)), needsMe);
   const opened = agents?.find((a) => a.id === params.get('open'));
   return (
-    <Page title="Agents">
-      <div>
-        <div className="cluster" style={{ gap: 8 }}>
-          <h1>Your agents</h1>
-          <Popover iconOnly icon={Info} label="About agents"><p>An agent is a helper set up for one job. It can only use the folders and actions it was approved for.</p></Popover>
-        </div>
-        <p className="muted">Agents created on this computer.</p>
-      </div>
+    <>
       {query.error ? <LoadError title="Your agents couldn’t be opened" error={query.error} retry={query.retry} /> : (
         <>
           {agents?.length !== 0 && (
@@ -80,7 +97,7 @@ export function Agents() {
         </>
       )}
       {opened && <AgentDrawer key={opened.id} agent={opened} onClose={() => setParams({}, { replace: true })} />}
-    </Page>
+    </>
   );
 }
 

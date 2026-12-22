@@ -8,7 +8,7 @@ import { createMockApi } from '../api/mock/createMockApi';
 import { emptyState } from '../api/mock/state';
 import { App } from '../App';
 import { sampleState } from '../fixtures/sampleData';
-import { AgentAvatar } from '../screens/agents/AgentAvatar';
+import { AgentAvatar } from './Avatar';
 import { formatSchedule, nextRun, previousRuns } from '../domain/schedule';
 import type { When } from '../domain/types';
 import { formatAgo, formatMB, formatSeconds, formatWhen } from '../domain/words';

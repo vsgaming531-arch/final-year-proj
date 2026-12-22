@@ -1,7 +1,7 @@
 import {
   AlertTriangle, Ban, Check, CircleAlert, FileText, Info, LoaderCircle, RotateCw, X, type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { Link } from 'react-router';
 import { messageOf } from '../api/OrchestratorApi';
 import type { AdvancedInfo, Step } from '../domain/types';
@@ -10,13 +10,14 @@ type Kind = 'primary' | 'default' | 'quiet' | 'danger';
 const KIND: Record<Kind, string> = { primary: 'btn btn-p', default: 'btn', quiet: 'btn btn-q', danger: 'btn btn-d' };
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
-export function Button({ kind = 'default', className, busy, disabled, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind; busy?: boolean }) {
-  return (
-    <button type="button" className={cx(KIND[kind], className)} disabled={disabled || busy} {...rest}>
+export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind; busy?: boolean }>(
+  ({ kind = 'default', className, busy, disabled, children, ...rest }, ref) => (
+    <button ref={ref} type="button" className={cx(KIND[kind], className)} disabled={disabled || busy} {...rest}>
       {children}
     </button>
-  );
-}
+  ),
+);
+Button.displayName = 'Button';
 export function IconButton({ label, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button type="button" className={cx('btn btn-q btn-icon', className)} aria-label={label} title={label} {...rest}>
@@ -33,7 +34,7 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
   return <span className={cx('badge', tone !== 'neutral' && tone)}>{children}</span>;
 }
 const STATUS_TONE: Record<string, Tone> = {
-  Done: 'ok', Ready: 'ok', Live: 'ok', Merged: 'ok', 'Ready to merge': 'ok', 'Needs attention': 'warn', 'Needs approval': 'warn', 'Waiting for approval': 'warn', Locked: 'warn', Suspended: 'bad', Failed: 'bad', Blocked: 'bad',
+  Done: 'ok', Ready: 'ok', Live: 'ok', Merged: 'ok', 'Ready to merge': 'ok', 'Needs attention': 'warn', 'Needs setup': 'warn', 'Needs approval': 'warn', 'Waiting for approval': 'warn', Locked: 'warn', Suspended: 'bad', Failed: 'bad', Blocked: 'bad',
 };
 export const StatusBadge = ({ status }: { status: string }) => <Badge tone={STATUS_TONE[status]}>{status}</Badge>;
 

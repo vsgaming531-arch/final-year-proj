@@ -6,6 +6,8 @@ export const ROLES: Role[] = ['Office staff', 'Engineer', 'Supervisor', 'Adminis
 export interface User {
   id: string;
   name: string;
+  /** The face this person chose. Left out while their initials are shown. */
+  avatar?: string;
 }
 export interface Person extends User {
   role: Role;
@@ -19,9 +21,27 @@ export interface FolderAccess {
   can: Permission[];
 }
 export type Sensitivity = 'Normal' | 'Confidential';
+/**
+ * `rev` counts the saved versions of a record. A save sends the one it started from, and is refused with
+ * "conflict" when someone else saved in between. A record that is new has 0.
+ */
 export type AccessRule =
-  | { kind: 'folder'; id: string; folder: string; files?: number; sensitivity: Sensitivity; can: Permission[] }
-  | { kind: 'app'; id: string; app: string; use: string; allowed: boolean };
+  | { kind: 'folder'; id: string; folder: string; files?: number; sensitivity: Sensitivity; can: Permission[]; rev: number }
+  | { kind: 'app'; id: string; app: string; use: string; allowed: boolean; rev: number };
+
+/** When agents may run programs in the sealed area. */
+export type ProgramPolicy = 'ask' | 'list' | 'never';
+export interface AllowedProgram {
+  id: string;
+  name: string;
+  /** The only folder it may run in without asking. */
+  folder: string;
+}
+export interface ProgramRules {
+  policy: ProgramPolicy;
+  list: AllowedProgram[];
+  rev: number;
+}
 
 // Documents -----------------------------------------------------------------
 
@@ -86,6 +106,31 @@ export interface RunInput {
   scope?: string[];
   /** How to carry on after a page could not be read. */
   unreadablePage?: 'replace' | 'skip';
+  /** The model to use. Left out for the one the engine picks. */
+  model?: string;
+  ask?: AskBefore;
+}
+/** Whether small changes wait for the person too. Programs, computer settings and changes to many files always do. */
+export type AskBefore = 'always' | 'big';
+/** Moving or changing more files than this is a big change. */
+export const BIG_CHANGE = 5;
+
+export type ToolResult = 'Allowed' | 'Blocked' | 'Waiting for you' | 'Stopped';
+/**
+ * One thing an agent did, or is doing. It holds names and counts only, and never any text from a file,
+ * because it is shown and kept outside the document.
+ */
+export interface ToolEvent {
+  id: string;
+  runId: string;
+  at: string;
+  /** In plain words: "Reading Plan.pdf, page 3". */
+  doing: string;
+  folder?: string;
+  result: ToolResult;
+  /** It has not finished yet. */
+  working: boolean;
+  facts: { label: string; value: string }[];
 }
 export type StepStatus = 'done' | 'now' | 'next';
 export interface Step {
@@ -121,7 +166,7 @@ export type RunResult =
 
 export type PendingAction =
   | { kind: 'move'; id: string; agent: string; moves: { from: string; to: string }[] }
-  | { kind: 'program'; id: string; command: string; purpose: string }
+  | { kind: 'program'; id: string; program: string; folder: string; command: string; purpose: string }
   | { kind: 'system'; id: string; title: string; effect: string };
 
 export interface RunProblem {
@@ -135,7 +180,9 @@ export interface RunBlock {
   contact?: { name: string; role: string };
 }
 export type RunEvent =
-  | { type: 'started'; runId: string; sessionId: string; title: string }
+  | { type: 'started'; runId: string; sessionId: string; title: string; agentId?: string }
+  /** Sent when a tool call starts and again when it changes, with the same id. */
+  | { type: 'tool'; tool: ToolEvent }
   | { type: 'steps'; steps: Step[] }
   | { type: 'needsApproval'; action: PendingAction }
   | { type: 'result'; result: RunResult }
@@ -162,6 +209,11 @@ export interface Session {
   background: boolean;
   /** No agent has picked it up. */
   unrouted: boolean;
+  pinned: boolean;
+  /** How long agents worked in it. */
+  seconds: number;
+  /** How much the model read and wrote. */
+  words: number;
 }
 export interface SessionFilter {
   show: 'current' | 'archived' | 'all';
@@ -180,6 +232,8 @@ export interface PastTurn {
 }
 export interface SessionDetail {
   id: string;
+  title: string;
+  agentId?: string;
   turns: PastTurn[];
   /** Work that was waiting for a decision. Starting it again asks the question again. */
   resume?: RunInput;
@@ -207,7 +261,11 @@ export type When =
   | { kind: 'day'; time: string }
   | { kind: 'weekday'; time: string }
   | { kind: 'week'; day: number; time: string }
-  | { kind: 'hours'; every: number };
+  | { kind: 'hours'; every: number }
+  /** Five fields: minute, hour, day of the month, month and day of the week. */
+  | { kind: 'custom'; expr: string };
+/** The next three start times, or what is wrong in plain words. */
+export type ScheduleCheck = { ok: true; next: string[] } | { ok: false; problem: string };
 export interface AutomationInput {
   /** Set when an automation that exists is changed. */
   id?: string;
@@ -217,6 +275,7 @@ export interface AutomationInput {
   when: When;
   /** Run when the computer starts if it was off at the time. */
   catchUp: boolean;
+  rev: number;
 }
 export interface Automation extends AutomationInput {
   id: string;
@@ -269,6 +328,15 @@ export interface Dashboard {
   /** The newest first, at most five. */
   recentRuns: Session[];
 }
+export type UsageRange = 7 | 14 | 30;
+/** Covers what the person who is signed in asked for, and what automations did. */
+export interface Usage {
+  /** One for each day of the range, the oldest first. Days are "2026-12-22". */
+  days: { day: string; runs: number }[];
+  words: number;
+  averageSeconds: number;
+  busiest?: { agent: string; runs: number };
+}
 
 // Agents --------------------------------------------------------------------
 
@@ -311,8 +379,12 @@ export interface DraftInput {
   skillFile?: string;
   /** The draft to write again, when someone goes back to change what they asked for. */
   replaces?: string;
+  /** The version of the draft that `replaces` names. */
+  rev?: number;
   /** Set when the draft improves an agent that already exists. */
   basedOn?: string;
+  /** Keeps someone's own version next to a draft that changed under them. */
+  copyOf?: { name: string; job: string; instructions: string };
 }
 export interface Draft extends DraftInput {
   id: string;
@@ -322,6 +394,7 @@ export interface Draft extends DraftInput {
   risk: Risk;
   requiredApprovers: number;
   advanced: AdvancedInfo;
+  rev: number;
 }
 export interface TestResult {
   name: string;
@@ -337,8 +410,8 @@ export type TestEvent =
 export type Risk = 'Low' | 'Medium' | 'High';
 export interface Review {
   id: string;
-  /** What is being approved: a version of the agent, or letting automations start it. */
-  about: 'agent' | 'automatic runs';
+  /** What is being approved: a version of the agent, letting automations start it, or a skill. */
+  about: 'agent' | 'automatic runs' | 'skill';
   agentId: string;
   agentName: string;
   isNew: boolean;
@@ -357,6 +430,30 @@ export interface Review {
   status: 'waiting' | 'live' | 'changes requested';
   advanced: AdvancedInfo;
 }
+/** Steps an agent can follow for one kind of task. */
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  /** "suggested" and "draft" have not been approved yet, so they can't be used. */
+  stage: 'suggested' | 'draft' | 'approved';
+  status: 'Ready' | 'Needs setup' | 'Disabled';
+  agents: User[];
+  needs: FolderAccess[];
+  /** Folders it needs that are not in Folder access. */
+  missing: string[];
+  versions: AgentVersion[];
+  /** The draft passed its tests. */
+  tested: boolean;
+  /** The review that waits for a decision. */
+  reviewId?: string;
+  changeRequest?: { by: string; note: string };
+  /** Why it was suggested. */
+  reason?: string;
+}
+/** "draft" takes up a suggestion. */
+export type SkillState = 'on' | 'off' | 'draft';
+
 export interface UpdateBatch {
   id: string;
   title: string;
@@ -371,6 +468,8 @@ export interface Entry {
   id: string;
   at: string;
   who: string;
+  /** Left out for what Orchestrator does by itself. */
+  whoId?: string;
   what: string;
   type: AuditType;
   result: 'Done' | 'Blocked' | 'Failed' | 'Stopped';
@@ -392,6 +491,26 @@ export interface AuditReport {
   blocked: number;
 }
 
+export const LOG_LEVELS = ['Info', 'Warning', 'Error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+/** Arrives with file contents and passwords already taken out. */
+export interface LogLine {
+  id: string;
+  at: string;
+  level: LogLevel;
+  source: string;
+  text: string;
+}
+export interface LogFilter {
+  level?: LogLevel;
+  text?: string;
+}
+/** Text to save as a file. */
+export interface TextFile {
+  name: string;
+  text: string;
+}
+
 export interface Model {
   id: string;
   name: string;
@@ -405,6 +524,7 @@ export interface Settings {
   storage: { recycleSize: string; recycleFiles: number; undoDays: number };
   suggestions: boolean;
   documents: { saveFromChat: boolean; keepRemovedDays: number };
+  rev: number;
 }
 export type SettingsChange =
   | { kind: 'role'; userId: string; role: Role }
@@ -413,7 +533,9 @@ export type SettingsChange =
   | { kind: 'emptyRecycle' }
   | { kind: 'suggestions'; on: boolean }
   | { kind: 'saveFromChat'; on: boolean }
-  | { kind: 'keepRemoved'; days: number };
+  | { kind: 'keepRemoved'; days: number }
+  /** Of whoever is signed in. */
+  | { kind: 'profile'; name: string; avatar?: string };
 
 export type ModelChoice = 'general' | 'light' | 'file';
 export interface NewAccount {

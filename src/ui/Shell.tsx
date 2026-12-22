@@ -42,10 +42,10 @@ function Frame() {
   );
 }
 
-/** The main landmark. `title` also names the window. */
-export function Page({ title, slim, children }: { title: string; slim?: boolean; children: ReactNode }) {
+/** The main landmark. `title` also names the window. `beside` is a panel to the right of it that scrolls by itself. */
+export function Page({ title, slim, beside, children }: { title: string; slim?: boolean; beside?: ReactNode; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} - Orchestrator`;
   }, [title]);
-  return <main id="main" tabIndex={-1} className={slim ? 'page slim' : 'page'}>{children}</main>;
+  return <><main id="main" tabIndex={-1} className={slim ? 'page slim' : 'page'}>{children}</main>{beside}</>;
 }

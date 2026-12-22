@@ -1,18 +1,30 @@
-import { Archive, ArchiveRestore, MessagesSquare, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, MessagesSquare, Pencil, Pin, PinOff, Play, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { refreshAll, useAction, useApi, useQuery } from '../../api/hooks';
 import { messageOf } from '../../api/OrchestratorApi';
 import type { Session, SessionFilter } from '../../domain/types';
-import { formatAgo, inSessionView, isCompleted, plural, sessionMatches } from '../../domain/words';
-import { forgetSession } from '../../state/chat';
+import { formatAgo, formatCount, formatDay, formatSeconds, inSessionView, isCompleted, plural, sessionMatches } from '../../domain/words';
+import { forgetSession, renameThread } from '../../state/chat';
 import { showToast } from '../../state/ui';
 import { ActionError, Button, EmptyState, IconButton, LinkButton, LoadError, Popover, Segmented, SelectField, SkeletonRows, StatusBadge, Switch, Tabs, TextField } from '../../ui/basics';
+import { Dialog } from '../../ui/overlays';
 import { Page } from '../../ui/Shell';
 import { Worktrees } from './Worktrees';
 
 const EVERYTHING: SessionFilter = { show: 'all', background: true, completed: true, unrouted: true };
 type Tab = 'sessions' | 'worktrees';
+type Grouping = 'day' | 'agent';
+
+/** Pinned sessions come first, in a group of their own. */
+function inGroups(sessions: Session[], by: Grouping): [name: string, sessions: Session[]][] {
+  const groups = new Map<string, Session[]>();
+  for (const s of sessions) {
+    const name = s.pinned ? 'Pinned' : by === 'agent' ? s.agent : formatDay(s.at);
+    groups.set(name, [...(groups.get(name) ?? []), s]);
+  }
+  return [...groups].sort(([a], [b]) => Number(b === 'Pinned') - Number(a === 'Pinned'));
+}
 
 export function Sessions() {
   const sessions = useQuery((api) => api.listSessions(EVERYTHING));
@@ -52,6 +64,7 @@ function SessionList({ sessions, filter, onFilter }: { sessions: Session[]; filt
   const hiddenCompleted = view.filter((s) => isCompleted(s) && !s.archived).length;
   const agents = [...new Set(sessions.map((s) => s.agent))].sort();
   const filtering = !!filter.agent || !!filter.name?.trim();
+  const [grouping, setGrouping] = useState<Grouping>('day');
   return (
     <div className="stack g16">
       <div className="filters">
@@ -67,9 +80,17 @@ function SessionList({ sessions, filter, onFilter }: { sessions: Session[]; filt
           </Popover>
         </div>
       </div>
-      <p className="muted" role="status">{describe(filter, view, shown.length)}</p>
+      <div className="cluster">
+        <p className="muted grow" role="status" style={{ minWidth: 200 }}>{describe(filter, view, shown.length)}</p>
+        <span className="cluster" style={{ gap: 8 }}><span className="muted small" aria-hidden>Group by</span><Segmented<Grouping> label="Group by" value={grouping} onChange={setGrouping} options={[{ value: 'day', label: 'Day' }, { value: 'agent', label: 'Agent' }]} /></span>
+      </div>
       {shown.length > 0 ? (
-        <ul className="glass-flat list" aria-label="Sessions">{shown.map((s) => <SessionRow key={s.id} session={s} />)}</ul>
+        inGroups(shown, grouping).map(([name, list]) => (
+          <section className="stack g8" key={name}>
+            <h2 className="muted" style={{ fontSize: 15 }}>{name}</h2>
+            <ul className="glass-flat list" aria-label={name}>{list.map((s) => <SessionRow key={s.id} session={s} />)}</ul>
+          </section>
+        ))
       ) : filtering ? (
         <EmptyState icon={MessagesSquare} action={<Button onClick={() => onFilter({ agent: undefined, name: '' })}>Clear the filters</Button>}>No session matches these filters.</EmptyState>
       ) : filter.show === 'archived' ? (
@@ -94,12 +115,28 @@ function SessionRow({ session: s }: { session: Session }) {
     forgetSession(s.id);
     showToast(`${s.title} is in the recycle folder.`, () => void undo(api.restoreSession(s.id), `${s.title} is back.`));
   };
+  const [renaming, setRenaming] = useState(false);
+  const pin = async () => {
+    if (await change.go((a) => a.pinSession(s.id, !s.pinned))) showToast(s.pinned ? `${s.title} is no longer pinned.` : `${s.title} is pinned to the top.`);
+  };
+  const time = s.status === 'Working' && s.seconds === 0 ? 'Working now' : formatSeconds(s.seconds);
+  const words = `${formatCount(s.words)} words used`;
   return (
-    <li className="row" style={{ minHeight: 72 }}>
-      <span className="grow"><span className="strong block">{s.title}</span><span className="muted small">{s.agent}, {s.place}, {formatAgo(s.at)}</span><ActionError error={change.error} /></span>
-      <StatusBadge status={s.archived ? 'Archived' : s.status} />
+    <li className="row session">
+      <span className="grow">
+        <Link className="open" to={`/chat?session=${s.id}`}>
+          <span className="strong block"><span className="sr">Open </span>{s.pinned && <Pin aria-hidden className="accent-ink pinned" />}{s.title}</span>
+          <span className="muted small block">{s.agent}, {s.place}, {formatAgo(s.at)}</span>
+          <span className="muted small use-narrow">{time}, {words}</span>
+        </Link>
+        <ActionError error={change.error} />
+      </span>
+      <span className="muted small num use">{time}<span className="block">{words}</span></span>
+      <span className="state"><StatusBadge status={s.archived ? 'Archived' : s.status} /></span>
       <span className="actions">
-        <LinkButton kind="quiet" to={`/chat?session=${s.id}`} aria-label={`Open ${s.title}`}>Open</LinkButton>
+        {s.status !== 'Working' && <LinkButton to={`/chat?resume=${s.id}`} aria-label={`Resume ${s.title}`} title={`Resume ${s.title}`}><Play aria-hidden /><span className="label-wide">Resume</span></LinkButton>}
+        <IconButton label={`${s.pinned ? 'Unpin' : 'Pin'} ${s.title}`} disabled={change.busy} onClick={pin}>{s.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}</IconButton>
+        <IconButton label={`Rename ${s.title}`} disabled={change.busy} onClick={() => setRenaming(true)}><Pencil aria-hidden /></IconButton>
         {s.status !== 'Working' && (
           <>
             <IconButton label={`${s.archived ? 'Restore' : 'Archive'} ${s.title}`} disabled={change.busy} onClick={archive}>{s.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}</IconButton>
@@ -107,6 +144,26 @@ function SessionRow({ session: s }: { session: Session }) {
           </>
         )}
       </span>
+      {renaming && <Rename session={s} onClose={() => setRenaming(false)} />}
     </li>
+  );
+}
+
+function Rename({ session: s, onClose }: { session: Session; onClose: () => void }) {
+  const [name, setName] = useState(s.title);
+  const [error, setError] = useState('');
+  const save = useAction((api) => api.renameSession(s.id, name.trim()));
+  const submit = async () => {
+    if (!name.trim()) return setError('Enter a name to continue.');
+    if (!(await save.go())) return;
+    renameThread(s.id, name.trim());
+    showToast(`Renamed to ${name.trim()}.`);
+    onClose();
+  };
+  return (
+    <Dialog title="Rename this session" onClose={onClose} onSubmit={submit} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" busy={save.busy}>Save the name</Button></>}>
+      <TextField label="Name" value={name} error={error} autoComplete="off" data-autofocus onChange={(e) => { setName(e.target.value); setError(''); }} />
+      <ActionError error={save.error} />
+    </Dialog>
   );
 }

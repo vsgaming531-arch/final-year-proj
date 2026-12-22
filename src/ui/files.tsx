@@ -1,14 +1,23 @@
-import { Paperclip, X } from 'lucide-react';
+import { Paperclip, Square, X } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { useApi, useQuery } from '../api/hooks';
 import { messageOf } from '../api/OrchestratorApi';
-import type { Attachment } from '../domain/types';
+import type { Attachment, TextFile } from '../domain/types';
 import { plural } from '../domain/words';
 import { addFiles } from '../state/documents';
 import { Button, IconButton, Loading } from './basics';
 import { Dialog } from './overlays';
 
 export const DOCUMENT_TYPES = '.pdf,.docx,.doc,.xlsx,.xls,.png,.jpg,.jpeg,.tif,.tiff';
+
+/** Hands a text file to the computer's own save location. */
+export function download({ name, text }: TextFile) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
 
 /** A button that opens the computer's own file picker. */
 export function FileButton({ children, accept, multiple, kind, onFiles }: {
@@ -61,9 +70,9 @@ function AttachDialog({ onPick, onClose }: { onPick: (file: Attachment) => void;
   );
 }
 
-export function Composer({ label, showLabel, placeholder, send, text, onText, file, onFile, onSend, disabled, large, primary = true }: {
+export function Composer({ label, showLabel, placeholder, send, text, onText, file, onFile, onSend, onStop, disabled, large, primary = true }: {
   label: string; showLabel?: boolean; placeholder: string; send: string; text: string; onText: (text: string) => void;
-  file?: Attachment; onFile: (file?: Attachment) => void; onSend: () => void; disabled?: boolean; large?: boolean; primary?: boolean;
+  file?: Attachment; onFile: (file?: Attachment) => void; onSend: () => void; /** Set while an agent is working on this conversation. */ onStop?: () => void; disabled?: boolean; large?: boolean; primary?: boolean;
 }) {
   const [attaching, setAttaching] = useState(false);
   const id = useId();
@@ -93,6 +102,7 @@ export function Composer({ label, showLabel, placeholder, send, text, onText, fi
             <IconButton label={`Remove ${file.name}`} onClick={() => onFile(undefined)}><X aria-hidden /></IconButton>
           </span>
         )}
+        {onStop && <Button onClick={onStop}><Square aria-hidden />Stop</Button>}
         <Button kind={primary ? 'primary' : 'default'} type="submit" disabled={!ready} className={large ? 'push' : undefined}>{send}</Button>
       </div>
       {attaching && <AttachDialog onClose={() => setAttaching(false)} onPick={(f) => { onFile(f); setAttaching(false); }} />}

@@ -14,7 +14,7 @@ import { AutomationDialog } from './AutomationDialog';
 
 const noComma = (when: string) => when.replace(',', '');
 /** The schedule inside a sentence: "every day at 07:30". Names of days keep their capital. */
-const inSentence = (when: Automation['when']) => formatSchedule(when).replace(/^[EW]/, (c) => c.toLowerCase());
+const inSentence = (when: Automation['when']) => formatSchedule(when).replace(/^[EWO]/, (c) => c.toLowerCase());
 
 export function Automations() {
   const automations = useQuery((api) => api.listAutomations());
@@ -92,7 +92,7 @@ export function Automations() {
             </section>
           </>
         )}
-      {editing && <AutomationDialog automation={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(id) => { setEditing(null); setAgent(''); setFailingOnly(false); setOpen(id); }} />}
+      {editing && <AutomationDialog key={editing === 'new' ? 'new' : `${editing.id}-${editing.rev}`} onReload={setEditing} automation={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(id) => { setEditing(null); setAgent(''); setFailingOnly(false); setOpen(id); }} />}
     </Page>
   );
 }

@@ -11,6 +11,9 @@ interface Preferences {
   fullScreen: boolean;
   /** Left out until the person chooses, so the width of the window decides. */
   sidebar?: 'shown' | 'hidden';
+  /** Whether Chat shows what the agent did beside the conversation. */
+  activity: boolean;
+  setActivity: (on: boolean) => void;
   setTheme: (theme: ThemeChoice) => void;
   setReduceMotion: (on: boolean) => void;
   setReduceTransparency: (on: boolean) => void;
@@ -25,6 +28,8 @@ export const usePreferences = create<Preferences>()(
       reduceMotion: false,
       reduceTransparency: false,
       fullScreen: false,
+      activity: false,
+      setActivity: (activity) => set({ activity }),
       setTheme: (theme) => set({ theme }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       setReduceTransparency: (reduceTransparency) => set({ reduceTransparency }),

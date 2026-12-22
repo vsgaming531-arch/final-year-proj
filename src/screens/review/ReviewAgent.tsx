@@ -29,21 +29,22 @@ export function ReviewAgent() {
     );
   }
   const auto = r.about === 'automatic runs';
-  const badge = r.status === 'live' ? <Badge tone="ok">{auto ? 'Approved' : 'Live'}</Badge> : r.status === 'changes requested' ? <Badge tone="warn">Changes requested</Badge> : <Badge tone="warn">Waiting for approval</Badge>;
+  const skill = r.about === 'skill';
+  const badge = r.status === 'live' ? <Badge tone="ok">{auto || skill ? 'Approved' : 'Live'}</Badge> : r.status === 'changes requested' ? <Badge tone="warn">Changes requested</Badge> : <Badge tone="warn">Waiting for approval</Badge>;
   return (
     <Page title={`Review ${r.agentName}`}>
       <div className="cluster" style={{ alignItems: 'flex-start' }}>
-        <div className="grow"><h1>Review: {r.agentName}{auto && ', running on its own'}</h1><p className="muted" style={{ marginTop: 4 }}>{auto ? 'Asked for' : 'Built'} by {r.builder.name}. Sent {whenInSentence(r.sentAt)}.</p></div>
+        <div className="grow"><h1>Review: {r.agentName}{auto && ', running on its own'}{skill && ', a skill'}</h1><p className="muted" style={{ marginTop: 4 }}>{auto ? 'Asked for' : skill ? 'Sent' : 'Built'} by {r.builder.name}{skill ? ',' : '. Sent'} {whenInSentence(r.sentAt)}.</p></div>
         <div className="cluster" style={{ minHeight: 44 }}>{badge}<Switch label="Advanced" on={advanced} onChange={setAdvanced} /></div>
       </div>
-      {r.status === 'changes requested' && <Banner tone="warn" title="Changes requested" alert={false} actions={<LinkButton to="/agents">Go to Agents</LinkButton>}><p>{firstName(r.builder.name)} sees your note {auto ? 'when choosing this agent for an automation. It can’t run on its own' : 'in Agents. Nothing went live'}.</p></Banner>}
+      {r.status === 'changes requested' && <Banner tone="warn" title="Changes requested" alert={false} actions={<LinkButton to={skill ? '/agents?tab=skills' : '/agents'}>{skill ? 'Go to Skills' : 'Go to Agents'}</LinkButton>}><p>{firstName(r.builder.name)} sees your note {skill ? 'in Skills. Agents can’t use it' : auto ? 'when choosing this agent for an automation. It can’t run on its own' : 'in Agents. Nothing went live'}.</p></Banner>}
       <div className="cols">
         <div className="wide stack g24"><PermissionSheet key={r.id} review={r} /><Changes review={r} /><Tests review={r} /></div>
         <div className="narrow stack g24">
           <Decision review={r} />
           <section className="glass-flat pad stack">
             <h2>What this approval covers</h2>
-            <p>{auto ? 'Automations may start this agent with nobody at the computer. They can look at and change files in its approved folders. They can’t run programs or change system settings.' : 'This exact agent, model and tool versions. A change to any of them needs a new review.'}</p>
+            <p>{auto ? 'Automations may start this agent with nobody at the computer. They can look at and change files in its approved folders. They can’t run programs or change system settings.' : skill ? 'This exact version of the skill. An agent can follow it only in folders it was given itself. More access needs a new review.' : 'This exact agent, model and tool versions. A change to any of them needs a new review.'}</p>
           </section>
           {advanced && <AdvancedPanel info={r.advanced} />}
         </div>
@@ -63,6 +64,7 @@ function PermissionSheet({ review: r }: { review: Review }) {
     if (signed) sheet.current?.scrollIntoView?.({ block: 'nearest' });
   }, [signed]);
   const auto = r.about === 'automatic runs';
+  const skill = r.about === 'skill';
   return (
     <section ref={sheet} className={signed ? 'glass-raised permit sealing' : 'glass-raised permit'} aria-labelledby="permit">
       <div className="permit-tag"><Badge tone={RISK[r.risk].tone}>{r.risk} risk</Badge></div>
@@ -74,15 +76,16 @@ function PermissionSheet({ review: r }: { review: Review }) {
           </svg>
         )}
         <div className="stack grow">
-          <h2 id="permit">{!live ? r.agentName : auto ? 'Approved to run on its own' : 'Approved and live'}</h2>
+          <h2 id="permit">{!live ? r.agentName : auto ? 'Approved to run on its own' : skill ? 'Approved' : 'Approved and live'}</h2>
           {live && (auto
             ? <p>Automations can start {r.agentName} at set times now. You can pause them all with the scheduler switch in Automations.</p>
+            : skill ? <p>{r.isNew ? `Agents can use ${r.agentName} once someone enables it in Skills.` : `Agents can use ${r.agentName} now.`} It can be disabled there at any time.</p>
             : <p>Everyone in {workspace} can run {r.agentName} now. {firstName(r.builder.name)} sees it in Agents. If something goes wrong, open the agent and go back to an earlier version.</p>)}
-          {live && <LinkButton kind="primary" className="start" to={auto ? '/automations' : '/agents'}>{auto ? 'Go to Automations' : 'Go to Agents'}</LinkButton>}
+          {live && <LinkButton kind="primary" className="start" to={auto ? '/automations' : skill ? '/agents?tab=skills' : '/agents'}>{auto ? 'Go to Automations' : skill ? 'Go to Skills' : 'Go to Agents'}</LinkButton>}
         </div>
       </div>
       <h3>Permission changes</h3>
-      {r.isNew && r.permissionChanges.length > 0 && <p className="muted">This agent is new, so all of its access is new.</p>}
+      {r.isNew && r.permissionChanges.length > 0 && <p className="muted">This {skill ? 'skill' : 'agent'} is new, so all of its access is new.</p>}
       {r.permissionChanges.length === 0 ? <p className="muted">Nothing changes. It keeps the access it already has.</p> : (
         <ul className="list">
           {r.permissionChanges.map((c) => {
@@ -135,18 +138,19 @@ function Decision({ review: r }: { review: Review }) {
   const approved = r.approvals.length;
   const builder = firstName(r.builder.name);
   const auto = r.about === 'automatic runs';
-  const act = auto ? 'Approve automatic runs' : 'Approve and make live';
+  const skill = r.about === 'skill';
+  const act = auto ? 'Approve automatic runs' : skill ? 'Approve this skill' : 'Approve and make live';
 
   let choice = null;
   if (r.status === 'waiting' && session) {
-    if (session.user.id === r.builder.id) choice = <Note>You can’t approve your own {auto ? 'request' : 'agent'}. Someone else always checks first.</Note>;
+    if (session.user.id === r.builder.id) choice = <Note>You can’t approve your own {auto || skill ? 'request' : 'agent'}. Someone else always checks first.</Note>;
     else if (!canApprove(session.role)) choice = <Note>Only supervisors and administrators can approve agents.</Note>;
     else if (r.approvals.some((a) => a.userId === session.user.id)) choice = <Note>You have approved this. One more person has to approve it too.</Note>;
     else {
       choice = (
         <>
-          <p className="muted">{builder} {auto ? 'asked for this' : 'built this agent'}, so the decision is yours.</p>
-          {failure && <Banner tone="bad" title="You can’t approve this agent yet"><p>It failed a security test. {failure.detail} Ask {builder} to change it.</p></Banner>}
+          <p className="muted">{builder} {auto || skill ? 'asked for this' : 'built this agent'}, so the decision is yours.</p>
+          {failure && <Banner tone="bad" title={`You can’t approve this ${skill ? 'skill' : 'agent'} yet`}><p>It failed a security test. {failure.detail} Ask {builder} to change it.</p></Banner>}
           <Button kind="primary" disabled={!!failure} onClick={() => setApproving(true)}>{act}</Button>
           <Button aria-expanded={asking} onClick={() => setAsking(!asking)}>Request changes</Button>
           {asking && (
@@ -172,14 +176,14 @@ function Decision({ review: r }: { review: Review }) {
       <p>{RISK[r.risk].text}{r.requiredApprovers > 1 && approved > 0 && ` Approved so far by ${r.approvals.map((a) => a.name).join(' and ')}.`}</p>
       {choice}
       {approving && (
-        <PasswordDialog title={auto ? `Let ${r.agentName} run on its own?` : approved + 1 < r.requiredApprovers ? `Approve ${r.agentName}?` : `Make ${r.agentName} live?`} label="Enter your password to approve" act={act} typeToConfirm={r.confirmFolder}
+        <PasswordDialog title={auto ? `Let ${r.agentName} run on its own?` : approved + 1 < r.requiredApprovers || skill ? `Approve ${r.agentName}?` : `Make ${r.agentName} live?`} label="Enter your password to approve" act={act} typeToConfirm={r.confirmFolder}
           onClose={() => setApproving(false)}
           onConfirm={async (password) => {
             await api.approve(r.id, password);
             refreshAll();
           }}>
-          <p>{approved + 1 < r.requiredApprovers ? 'Yours is the first of two approvals. A second person has to approve it too.' : auto ? 'Automations can start it straight away.' : `Everyone in ${session?.workspace} will be able to run it straight away.`}</p>
-          <p className="muted">Your name and the time go into the audit log.{!auto && ' You can go back to an earlier version later.'}</p>
+          <p>{approved + 1 < r.requiredApprovers ? 'Yours is the first of two approvals. A second person has to approve it too.' : auto ? 'Automations can start it straight away.' : skill ? (r.isNew ? 'Agents can use it once someone enables it.' : 'Agents can use it straight away.') : `Everyone in ${session?.workspace} will be able to run it straight away.`}</p>
+          <p className="muted">Your name and the time go into the audit log.{!auto && !skill && ' You can go back to an earlier version later.'}</p>
         </PasswordDialog>
       )}
     </section>

@@ -1,11 +1,13 @@
 import type {
-  Agent, AttentionItem, AuditFilter, Automation, Dashboard, Doc, DocProgress, Draft, DraftInput, Entry, Review, Risk, Role, RunEvent, RunInput, RunResult, Session, Step, TestResult, Worktree,
+  Agent, AttentionItem, AuditFilter, Automation, Dashboard, Doc, DocProgress, Draft, DraftInput, Entry, FolderAccess, LogFilter, LogLine, PendingAction, Review, Risk, Role, RunEvent, RunInput,
+  RunResult, Session, SessionStatus, Settings, SettingsChange, Skill, Step, TestResult, ToolEvent, Usage, UsageRange, Worktree,
 } from '../../domain/types';
+import { BIG_CHANGE } from '../../domain/types';
 import { MODELS } from '../../domain/models';
-import { nextRun } from '../../domain/schedule';
-import { canAdminister, canApprove, canRunAlone, formatMB, formatWhen, localDay, plural, sessionMatches } from '../../domain/words';
+import { checkSchedule, nextRun } from '../../domain/schedule';
+import { canAdminister, canApprove, canReadLogs, canRunAlone, formatMB, formatSeconds, formatWhen, listPermissions, localDay, plural, sessionMatches } from '../../domain/words';
 import { ApiError, type OrchestratorApi } from '../OrchestratorApi';
-import { advancedFor, emptyState, fingerprintOf, slug, type MockAutomation, type MockDoc, type MockSession, type MockState, type MockWorktree, type RunScenario } from './state';
+import { advancedFor, emptyState, fingerprintOf, redact, slug, type MockAutomation, type MockDoc, type MockSession, type MockSkill, type MockState, type MockWork, type MockWorktree, type RunScenario, type ToolPlan } from './state';
 
 export type ListState = 'normal' | 'empty' | 'loading' | 'error';
 
@@ -20,13 +22,18 @@ export interface MockControls {
   worktrees: ListState;
   audit: ListState;
   settings: ListState;
+  usage: ListState;
+  skills: ListState;
+  logs: ListState;
   tampered: boolean;
   failTest: boolean;
   nextRun: RunScenario | null;
+  /** Someone else saves the same record just before the next save. */
+  editedElsewhere: boolean;
 }
 const CONTROLS: MockControls = {
   system: 'normal', dashboard: 'normal', documents: 'normal', agents: 'normal', automations: 'normal', sessions: 'normal', worktrees: 'normal', audit: 'normal', settings: 'normal',
-  tampered: false, failTest: false, nextRun: null,
+  usage: 'normal', skills: 'normal', logs: 'normal', tampered: false, failTest: false, nextRun: null, editedElsewhere: false,
 };
 
 export interface MockOptions {
@@ -45,7 +52,11 @@ const LOCK_SECONDS = 30;
 const copy = <T,>(value: T): T => structuredClone(value);
 const NOT_CONNECTED = 'Orchestrator isn’t connected to its engine yet, so no agent can work.';
 
-type Run = { stopped: boolean; stop: () => void; whenStopped: Promise<void> };
+const STALE = 'This changed while you were editing. Reload to see the latest, or keep your version as a copy.';
+const MAX_LOGS = 500;
+
+type Run = { sessionId: string; stopped: boolean; stop: () => void; whenStopped: Promise<void> };
+type Reply = 'approve' | 'change' | 'cancel';
 const WEEK = 7 * 86_400_000;
 
 export function createMockApi({ latency = () => 300 + Math.random() * 600, tick = 1000, now = () => new Date(), state = emptyState() }: MockOptions = {}) {
@@ -58,7 +69,9 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
 
   /** Every run in progress. Calling `stop` ends its waiting straight away. */
   const running = new Map<string, Run>();
-  const decisions = new Map<string, (d: 'approve' | 'change' | 'cancel') => void>();
+  const decisions = new Map<string, (d: Reply) => void>();
+  /** Everyone who watches the technical logs. */
+  const watchers = new Set<() => void>();
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   const wait = () => sleep(latency());
@@ -70,11 +83,25 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   const lockedFor = () => Math.max(0, Math.ceil((lockedUntil - now().getTime()) / 1000));
   const iso = () => now().toISOString();
 
-  function log(type: Entry['type'], what: string, detail = '', { who = me().name, result = 'Done' as Entry['result'] } = {}) {
+  function log(type: Entry['type'], what: string, detail = '', { who = me() as { id?: string; name: string }, result = 'Done' as Entry['result'] } = {}) {
     const at = iso();
     // Each fingerprint also covers the one before it, so the order is part of the history.
-    const fingerprint = fingerprintOf([db.activity[0]?.fingerprint, at, who, what, type, result, detail].join('\n'));
-    db.activity.unshift({ id: nextId('entry'), at, who, what, type, result, detail, fingerprint, changedLater: false });
+    const fingerprint = fingerprintOf([db.activity[0]?.fingerprint, at, who.name, what, type, result, detail].join('\n'));
+    db.activity.unshift({ id: nextId('entry'), at, who: who.name, whoId: who.id, what, type, result, detail, fingerprint, changedLater: false });
+  }
+  /** Writes a technical log line. */
+  function trace(level: LogLine['level'], source: string, text: string) {
+    db.logs = [{ id: nextId('line'), at: iso(), level, source, text }, ...db.logs].slice(0, MAX_LOGS);
+    for (const wake of [...watchers]) wake();
+  }
+  /** Refuses to save over a version the person has not seen. */
+  function needLatest(record: { rev: number }, rev: number) {
+    if (controls.editedElsewhere) {
+      controls.editedElsewhere = false;
+      db.script?.editElsewhere(record);
+      record.rev++;
+    }
+    if (record.rev !== rev) throw new ApiError('conflict', STALE);
   }
   function mustFind<T>(value: T | undefined, what: string): T {
     if (!value) throw new ApiError('not-found', `This ${what} is no longer here. Nothing was changed.`);
@@ -106,23 +133,67 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     const end = allTurns().find((t) => t.runId === runId)?.end;
     return end?.type === 'result' ? end.result : undefined;
   };
-  function publicSession({ turns: _turns, resume: _resume, owner: _owner, ...session }: MockSession): Session {
+  function publicSession({ turns: _turns, tools: _tools, resume: _resume, owner: _owner, ...session }: MockSession): Session {
     return session;
   }
-  const mySessions = () => db.sessions.filter((x) => !x.owner || x.owner === db.currentUserId).sort((a, b) => b.at.localeCompare(a.at));
+  const isMine = (x: { owner?: string }) => !x.owner || x.owner === db.currentUserId;
+  const mySessions = () => db.sessions.filter(isMine).sort((a, b) => b.at.localeCompare(a.at));
+  const newSession = (x: Pick<MockSession, 'title' | 'agent'> & Partial<MockSession>): MockSession => ({
+    id: nextId('session'), place: 'main', at: iso(), status: 'Working', archived: false, background: false, unrouted: false, pinned: false, seconds: 0, words: 0, turns: [], tools: [], ...x,
+  });
 
-  /** Registers work that `stopRun` and `stopAll` can end. */
-  function beginRun(runId: string) {
+  /** Registers work that `abortRun` and `stopAll` can end, and counts it. */
+  function beginRun(runId: string, session: MockSession) {
     let stop!: () => void;
     const whenStopped = new Promise<void>((r) => (stop = r));
-    const run: Run = { stopped: false, stop: () => { run.stopped = true; stop(); }, whenStopped };
+    const run: Run = { sessionId: session.id, stopped: false, stop: () => { run.stopped = true; stop(); }, whenStopped };
     running.set(runId, run);
     /** Waits, and reports whether the run may carry on. */
     const carryOn = async (ms: number) => {
       await Promise.race([sleep(ms), whenStopped]);
       return !run.stopped;
     };
-    return { run, carryOn };
+    const work: MockWork = { at: iso(), agent: session.agent, owner: session.owner, seconds: 0, words: 0 };
+    db.work.unshift(work);
+    trace('Info', 'Engine', `Started ${runId} in ${session.id}`);
+    const began = now().getTime();
+    const startedIn = db;
+    /** Time spent waiting for the person is not work. */
+    let waited = 0;
+    const waitFor = async <T,>(answer: Promise<T>) => {
+      const from = now().getTime();
+      const result = await answer;
+      waited += now().getTime() - from;
+      return result;
+    };
+    const count = (words: number, result: SessionStatus) => {
+      Object.assign(work, { seconds: Math.max(1, Math.round((now().getTime() - began - waited) / 1000)), words });
+      session.seconds += work.seconds;
+      session.words += words;
+      if (db === startedIn) trace(result === 'Failed' ? 'Error' : result === 'Blocked' ? 'Warning' : 'Info', 'Engine', `${runId} ended after ${formatSeconds(work.seconds)}: ${result}`);
+      return work.seconds;
+    };
+    /** Records a tool call, or a change to one, and tells the interface. */
+    const report = (tool: ToolEvent): RunEvent => {
+      const i = session.tools.findIndex((t) => t.id === tool.id);
+      if (i < 0) session.tools.push(tool);
+      else session.tools[i] = tool;
+      return { type: 'tool', tool: copy(tool) };
+    };
+    const plan = ({ blocked, ...p }: ToolPlan, change: Partial<ToolEvent> = {}): ToolEvent =>
+      ({ id: nextId('tool'), runId, at: iso(), result: blocked ? 'Blocked' : 'Allowed', working: !blocked, ...copy(p), ...change });
+    /** Does the tool calls of one step. Returns false when it was stopped. */
+    async function* act(plans: ToolPlan[] = []): AsyncGenerator<RunEvent, boolean> {
+      for (const p of plans) {
+        const tool = plan(p);
+        yield report(tool);
+        const goOn = await carryOn(tick / plans.length);
+        if (tool.working) yield report({ ...tool, working: false, result: goOn ? tool.result : 'Stopped' });
+        if (!goOn) return false;
+      }
+      return plans.length > 0 || carryOn(tick);
+    }
+    return { run, carryOn, waitFor, count, report, plan, act };
   }
 
   // Runs ----------------------------------------------------------------------
@@ -139,8 +210,6 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
 
   async function* startRun(input: RunInput): AsyncGenerator<RunEvent> {
     const runId = nextId('run');
-    const { run, carryOn } = beginRun(runId);
-    const whenStopped = run.whenStopped;
     const agent = db.agents.find((a) => a.id === input.agentId);
     const doc = findUsable(input.file?.docId);
     const { script } = db;
@@ -151,37 +220,46 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     const handler = agent ?? db.agents.find((a) => a.id === script?.handlers[scenario]);
     let session = db.sessions.find((x) => x.id === input.sessionId);
     if (!session) {
-      session = { id: nextId('session'), title, agentId: handler?.id, agent: handler?.name ?? (script ? 'File agent' : 'Orchestrator'), place: 'main', at: iso(), status: 'Working', archived: false, background: false, unrouted: false, owner: db.currentUserId, turns: [] };
+      session = newSession({ title, agentId: handler?.id, agent: handler?.name ?? (script ? 'File agent' : 'Orchestrator'), owner: db.currentUserId });
       db.sessions.unshift(session);
     }
     const here = session;
     Object.assign(here, { at: iso(), status: 'Working', archived: false, resume: undefined });
+    const { run: { whenStopped }, carryOn, waitFor, count, report, plan, act } = beginRun(runId, here);
     let ended = false;
     /** Records how the run ended, so the session can be opened again. */
     const end = (event: RunEvent, status: Session['status']): RunEvent => {
       ended = true;
       here.turns.push({ runId, title, input: copy(input), end: copy(event) });
       Object.assign(here, { at: iso(), status });
+      count(script?.words(input) ?? 0, status);
       return copy(event);
     };
     const finish = (result: RunResult) => end({ type: 'result', result }, 'Done');
     const cancel = () => end({ type: 'cancelled' }, 'Stopped');
 
     try {
-      yield { type: 'started', runId, sessionId: here.id, title };
+      yield { type: 'started', runId, sessionId: here.id, title, agentId: here.agentId };
       if (!script) {
         if (!(await carryOn(latency()))) return yield cancel();
         return yield end({ type: 'failed', reason: `${NOT_CONNECTED} Nothing was changed, and your request is kept in Sessions.` }, 'Failed');
       }
       const names = script.steps[scenario];
+      const tools = script.tools(scenario, input, db);
       const steps = (current: number): RunEvent => ({
         type: 'steps',
         steps: names.map(([doing, done], i): Step => ({ doing, done, status: i < current ? 'done' : i === current ? 'now' : 'next' })),
       });
       for (let i = 0; i < names.length; i++) {
         yield steps(i);
-        if (scenario === 'working' && i === 1) await whenStopped;
-        if (!(await carryOn(tick))) return yield cancel();
+        if (scenario === 'working' && i === 1) {
+          const stuck = tools[i]?.[0] && plan(tools[i][0]);
+          if (stuck) yield report(stuck);
+          await whenStopped;
+          if (stuck) yield report({ ...stuck, working: false, result: 'Stopped' });
+          return yield cancel();
+        }
+        if (!(yield* act(tools[i]))) return yield cancel();
         if (scenario === 'error' && i === 0) {
           return yield end({ type: 'error', problem: script.problem }, 'Failed');
         }
@@ -210,22 +288,38 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
 
       // Everything below changes something, so it waits for the person first.
       const id = nextId('action');
-      const action = script.action(scenario, id);
-      const decision = new Promise<'approve' | 'change' | 'cancel'>((r) => decisions.set(id, r));
-      here.status = 'Needs approval';
-      here.resume = copy(input);
-      yield { type: 'needsApproval', action };
-      const answer = await Promise.race([decision, whenStopped.then(() => 'cancel' as const)]);
-      decisions.delete(id);
-      here.resume = undefined;
-      if (answer !== 'approve') return yield cancel();
-      here.status = 'Working';
-      if (!(await carryOn(tick))) return yield cancel();
+      const action = script.action(scenario, id, input);
+      const tool = plan(toolFor(action, script.moved.folder));
+      if (action.kind === 'program' && db.programs.policy === 'never') {
+        yield report({ ...tool, working: false, result: 'Blocked' });
+        log('Blocked', `Stopped ${action.program} from running`, 'Settings say that agents may never run programs. Nothing was changed.', { result: 'Blocked' });
+        return yield end({
+          type: 'blocked',
+          block: { text: 'Agents may never run programs on this computer. The program was stopped and nothing was changed.', canSaveNote: false, contact: helper('Administrator') },
+        }, 'Blocked');
+      }
+      if (mayGoAhead(action, input, handler)) yield report(tool);
+      else {
+        yield report({ ...tool, result: 'Waiting for you' });
+        const decision = new Promise<Reply>((r) => decisions.set(id, r));
+        here.status = 'Needs approval';
+        here.resume = copy(input);
+        yield { type: 'needsApproval', action };
+        const answer = await waitFor(Promise.race([decision, whenStopped.then(() => 'cancel' as const)]));
+        decisions.delete(id);
+        here.resume = undefined;
+        yield report({ ...tool, working: answer === 'approve', result: answer === 'approve' ? 'Allowed' : 'Stopped' });
+        if (answer !== 'approve') return yield cancel();
+        here.status = 'Working';
+      }
+      const goOn = await carryOn(tick);
+      yield report({ ...tool, working: false, result: goOn ? 'Allowed' : 'Stopped' });
+      if (!goOn) return yield cancel();
       if (action.kind === 'move') {
         log('File changes', `Moved ${action.moves.length} files in ${script.moved.folder}`, `${script.moved.how} This can be undone.`);
         yield finish({ kind: 'files', actionId: id, moved: action.moves.length, folder: script.moved.folder, undone: false });
       } else if (action.kind === 'program') {
-        log('Programs run', 'Ran a program in the sealed test area', action.kind === 'program' ? action.purpose : '');
+        log('Programs run', 'Ran a program in the sealed test area', `${action.purpose}${isListed(action) ? ' It is on the list of allowed programs, so nobody was asked.' : ''}`);
         yield finish({ kind: 'program', output: script.programOutput });
       } else {
         log('Settings', `Changed a system setting: ${action.title}`, action.effect);
@@ -236,6 +330,21 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       // The interface stopped listening part way through.
       if (!ended && here.status === 'Working') here.status = 'Stopped';
     }
+  }
+
+  /** The tool call that carries out something the person may have to approve. */
+  const toolFor = (a: PendingAction, folder: string): ToolPlan =>
+    a.kind === 'move' ? { doing: `Moving ${plural(a.moves.length, 'file')}`, folder, facts: [{ label: 'Files', value: String(a.moves.length) }, { label: 'Can be undone', value: 'Yes' }] }
+    : a.kind === 'program' ? { doing: `Running ${a.program}`, folder: a.folder, facts: [{ label: 'Program', value: a.program }, { label: 'Runs in', value: 'The sealed test area' }] }
+    : { doing: 'Changing a system setting', facts: [{ label: 'Setting', value: a.title }] };
+  const isListed = (a: { program: string; folder: string }) =>
+    db.programs.policy === 'list' && db.programs.list.some((p) => p.name.toLowerCase() === a.program.toLowerCase() && p.folder === a.folder);
+  /** Small file changes can go ahead when the person chose that, and only where the agent was approved to change files. */
+  function mayGoAhead(a: PendingAction, input: RunInput, agent?: Agent): boolean {
+    if (a.kind === 'program') return isListed(a);
+    const folder = db.script?.moved.folder;
+    const canChange = (agent?.access ?? db.access.flatMap((r) => (r.kind === 'folder' ? [r] : []))).some((r) => r.folder === folder && r.can.includes('change'));
+    return a.kind === 'move' && input.ask === 'big' && a.moves.length <= BIG_CHANGE && canChange;
   }
 
   // Documents -------------------------------------------------------------------
@@ -250,12 +359,14 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   /** Reading, indexing and ready, one step per tick. */
   async function* readDocument(doc: MockDoc): AsyncGenerator<DocProgress> {
     doc.status = 'reading';
+    trace('Info', 'Documents', `Reading ${doc.name}`);
     // Nothing can count the pages yet, so none are claimed.
     yield { doc: publicDoc(doc) };
     await sleep(tick);
     const problem = db.script?.fileProblem(doc.name);
     if (problem) {
       Object.assign(doc, problem);
+      trace('Warning', 'Documents', `${doc.name} needs attention`);
       return yield { doc: publicDoc(doc) };
     }
     Object.assign(doc, { status: 'indexing', pagesRead: undefined });
@@ -289,35 +400,35 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   async function* runAutomationNow(id: string): AsyncGenerator<RunEvent> {
     await wait();
     // Whoever started it may have logged out by now, or before it ends.
-    const starter = me().name;
+    const { id: starterId, name: starter } = me();
     const a = findAutomation(id);
     if (a.runs.some((r) => r.result === 'Working')) throw forbidden(`${a.name} is already running.`);
     const agent = findAgent(a.agentId);
     const runId = nextId('run');
-    const { carryOn } = beginRun(runId);
-    const started = now().getTime();
     const input: RunInput = { text: a.task, agentId: a.agentId };
-    const session: MockSession = { id: nextId('session'), title: a.name, agentId: agent.id, agent: agent.name, place: 'main', at: iso(), status: 'Working', archived: false, background: true, unrouted: false, turns: [] };
+    const session = newSession({ title: a.name, agentId: agent.id, agent: agent.name, background: true });
     db.sessions.unshift(session);
+    const { count, act } = beginRun(runId, session);
     const record: MockAutomation['runs'][number] = { id: runId, at: iso(), result: 'Working', seconds: 0, sessionId: session.id };
     a.runs.unshift(record);
     const end = (event: RunEvent, result: 'Done' | 'Failed' | 'Stopped', reason?: string): RunEvent => {
-      Object.assign(record, { result, reason, seconds: Math.max(1, Math.round((now().getTime() - started) / 1000)) });
+      Object.assign(record, { result, reason, seconds: count(db.script?.words(input) ?? 0, result) });
       session.turns.push({ runId, title: a.name, input, end: copy(event) });
       session.status = result;
-      log('Automations', { Done: `Ran ${a.name}`, Failed: `${a.name} failed`, Stopped: `Stopped ${a.name}` }[result], reason ?? `${starter} started it with Run now.`, { who: starter, result });
+      log('Automations', { Done: `Ran ${a.name}`, Failed: `${a.name} failed`, Stopped: `Stopped ${a.name}` }[result], reason ?? `${starter} started it with Run now.`, { who: { id: starterId, name: starter }, result });
       return event;
     };
     try {
-      yield { type: 'started', runId, sessionId: session.id, title: a.name };
+      yield { type: 'started', runId, sessionId: session.id, title: a.name, agentId: agent.id };
       if (!db.script) {
         const reason = whyItFails(a)!;
         return yield end({ type: 'failed', reason }, 'Failed', reason);
       }
       const names = db.script.automationSteps;
+      const tools = db.script.automationTools(a, db);
       for (let i = 0; i < names.length; i++) {
         yield { type: 'steps', steps: names.map(([doing, done], j): Step => ({ doing, done, status: j < i ? 'done' : j === i ? 'now' : 'next' })) };
-        if (!(await carryOn(tick))) return yield end({ type: 'cancelled' }, 'Stopped');
+        if (!(yield* act(tools[i]))) return yield end({ type: 'cancelled' }, 'Stopped');
         const reason = i === 1 ? whyItFails(a) : undefined;
         if (reason) return yield end({ type: 'failed', reason }, 'Failed', reason);
       }
@@ -337,7 +448,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   const waitingWorktrees = () => (canApprove(me().role) ? db.worktrees.filter((w) => w.sentForApproval && w.owner.id !== db.currentUserId) : []);
   function attention(): AttentionItem[] {
     return [
-      ...waitingReviews().map((r): AttentionItem => ({ kind: 'review', id: r.id, agent: r.about === 'agent' ? r.agentName : `${r.agentName}, running on its own`, from: r.builder.name })),
+      ...waitingReviews().map((r): AttentionItem => ({ kind: 'review', id: r.id, agent: r.about === 'agent' ? r.agentName : r.about === 'skill' ? `The skill ${r.agentName}` : `${r.agentName}, running on its own`, from: r.builder.name })),
       ...waitingWorktrees().map((w): AttentionItem => ({ kind: 'worktree', id: w.id, name: w.name, from: w.owner.name })),
       ...db.automations.map(publicAutomation).filter((a) => a.last?.result === 'Failed').map((a): AttentionItem => ({ kind: 'automation', id: a.id, name: a.name, reason: a.last?.reason ?? '' })),
       ...saved().filter((d) => d.status === 'attention').map((d): AttentionItem => ({ kind: 'document', id: d.id, name: d.name, problem: d.problem ?? '' })),
@@ -353,7 +464,30 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     return db.system;
   }
 
+  /** Runs since midnight, some days ago. */
+  function usage(range: UsageRange): Usage {
+    const today = now();
+    const days = Array.from({ length: range }, (_, i) => localDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (range - 1 - i))));
+    const work = db.work.filter((w) => isMine(w) && localDay(new Date(w.at)) >= days[0]!);
+    const finished = work.filter((w) => w.seconds > 0);
+    const byAgent = [...new Set(work.map((w) => w.agent))].map((agent) => ({ agent, runs: work.filter((w) => w.agent === agent).length })).sort((a, b) => b.runs - a.runs || a.agent.localeCompare(b.agent));
+    return {
+      days: days.map((day) => ({ day, runs: work.filter((w) => localDay(new Date(w.at)) === day).length })),
+      words: work.reduce((sum, w) => sum + w.words, 0),
+      averageSeconds: finished.length ? Math.round(finished.reduce((sum, w) => sum + w.seconds, 0) / finished.length) : 0,
+      busiest: byAgent[0],
+    };
+  }
+  const NO_USAGE = (range: UsageRange): Usage => ({ days: usage(range).days.map(({ day }) => ({ day, runs: 0 })), words: 0, averageSeconds: 0 });
+
   // Audit log -----------------------------------------------------------------------
+
+  function needLogAccess() {
+    if (!canReadLogs(me().role)) throw forbidden('Only administrators and engineers can see the technical logs.');
+  }
+  const cleanLogs = (f: LogFilter): LogLine[] => db.logs
+    .map((line) => ({ ...line, text: redact(line.text, db) }))
+    .filter((line) => (!f.level || line.level === f.level) && (!f.text?.trim() || `${line.source} ${line.text}`.toLowerCase().includes(f.text.trim().toLowerCase())));
 
   const audited = (f: AuditFilter) => db.activity
     .filter((e) => (!f.type || e.type === f.type) && (!f.who || e.who === f.who) && (!f.from || localDay(new Date(e.at)) >= f.from) && (!f.to || localDay(new Date(e.at)) <= f.to))
@@ -366,18 +500,23 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
 
   // Agents --------------------------------------------------------------------
 
-  function riskOf(access: DraftInput['access']): Risk {
+  function riskOf(access: FolderAccess[]): Risk {
     const secret = new Set(db.access.flatMap((r) => (r.kind === 'folder' && r.sensitivity === 'Confidential' ? [r.folder] : [])));
     if (access.some((a) => a.can.includes('run') || a.can.includes('system') || secret.has(a.folder))) return 'High';
     return access.some((a) => a.can.includes('change')) ? 'Medium' : 'Low';
   }
+  /** "night-report.md" becomes "Night report". */
+  const nameOf = (file: string) => {
+    const name = file.replace(/\.\w+$/, '').replace(/[-_]+/g, ' ').trim();
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  };
   /** The name, job and instructions of a new draft. A name is only a suggestion the person can change. */
-  function writeDraft({ skillFile, description }: DraftInput): { name: string; job: string; instructions: string; known: boolean } {
+  function writeDraft({ skillFile, description, copyOf }: DraftInput): { name: string; job: string; instructions: string; known: boolean } {
+    if (copyOf) return { ...copyOf, name: `${copyOf.name} copy`, known: false };
     const sentences = description.split(/(?<=\.)\s+/).filter(Boolean);
     const instructions = (sentences.length ? sentences : ['Follow the steps in the imported skill file.']).map((s, i) => `${i + 1}. ${s}`).join('\n');
     if (skillFile) {
-      const name = skillFile.replace(/\.\w+$/, '').replace(/[-_]+/g, ' ').trim();
-      return { name: name.charAt(0).toUpperCase() + name.slice(1), job: 'Does the job described in the imported skill file.', instructions, known: false };
+      return { name: nameOf(skillFile), job: 'Does the job described in the imported skill file.', instructions, known: false };
     }
     const found = db.script?.draft(description);
     return { name: 'New agent', job: sentences[0] ?? '', instructions, known: !!found, ...found };
@@ -404,11 +543,96 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   }
   const forbidden = (message: string) => new ApiError('not-allowed', message);
 
+  // Skills --------------------------------------------------------------------
+
+  const findSkill = (id: string) => mustFind(db.skills.find((s) => s.id === id), 'skill');
+  const skillReviewId = (s: MockSkill) => `skill--${s.id}`;
+  const newNeeds = (s: MockSkill) => permissionChanges(s.approved, s.needs).filter((c) => c.change === 'added');
+  function publicSkill({ on, agentIds, approved: _approved, ...s }: MockSkill): Skill {
+    const missing = s.needs.map((n) => n.folder).filter((folder) => !db.access.some((r) => r.kind === 'folder' && r.folder === folder));
+    const id = `skill--${s.id}`;
+    return {
+      ...s, missing, agents: db.agents.filter((a) => agentIds.includes(a.id)).map(({ id, name }) => ({ id, name })),
+      tested: !!db.testResults.get(s.id)?.every((t) => t.passed), reviewId: db.reviews.get(id)?.status === 'waiting' ? id : undefined,
+      status: s.stage === 'draft' ? 'Needs setup' : s.stage === 'suggested' || !on ? 'Disabled' : missing.length ? 'Needs setup' : 'Ready',
+    };
+  }
+  /** Asks for a skill to be approved. Someone who can approve it has to agree, as for an agent. */
+  function sendSkill(s: MockSkill, note: string, approver?: string) {
+    const risk = riskOf(s.needs);
+    const requiredApprovers = risk === 'High' ? 2 : 1;
+    const isNew = s.stage !== 'approved';
+    const id = skillReviewId(s);
+    db.reviews.set(id, {
+      id, about: 'skill', agentId: s.id, agentName: s.name, isNew, builder: { id: me().id, name: me().name }, sentAt: iso(), note,
+      summary: [isNew ? `A new skill. ${s.description}` : `The skill ${s.name} needs more access than before`, 'Agents can only use it in folders they were given themselves'],
+      permissionChanges: permissionChanges(s.approved, s.needs), touches: s.needs.map((n) => `${n.folder} folder`), risk,
+      confirmFolder: risk === 'Medium' ? s.needs.find((n) => n.can.includes('change'))?.folder : undefined,
+      requiredApprovers, approvals: [], tests: copy(db.testResults.get(s.id) ?? db.script?.tests ?? []), status: 'waiting', advanced: advancedFor(s.name, s.needs.map((n) => n.folder)),
+      sentTo: approver && requiredApprovers === 1 ? [approver] : db.people.filter((p) => canApprove(p.role) && p.id !== db.currentUserId).map((p) => p.id),
+    });
+    s.changeRequest = undefined;
+    log('Approvals', `Sent the skill ${s.name} for approval`, note ? `Message: ${note}` : 'Sent without a message.');
+    return id;
+  }
+
+  // Settings ------------------------------------------------------------------
+
+  function applySetting(change: SettingsChange, settings: Omit<Settings, 'people'>): void {
+    switch (change.kind) {
+      case 'role': {
+        needAdministrator();
+        const person = mustFind(db.people.find((p) => p.id === change.userId), 'person');
+        if (person.role === 'Administrator' && change.role !== 'Administrator' && db.people.filter((p) => p.role === 'Administrator').length === 1) {
+          throw forbidden(`${person.name} is the only administrator. Make someone else an administrator first.`);
+        }
+        person.role = change.role;
+        return log('Settings', `Gave ${person.name} the ${change.role} role`);
+      }
+      case 'addPerson':
+        needAdministrator();
+        needFreeName(change.name);
+        db.people.push({ id: nextId('person'), name: change.name, role: change.role });
+        return log('Settings', `Added ${change.name} as ${change.role}`);
+      case 'addModel':
+        settings.models.push({ id: nextId('model'), name: change.fileName.replace(/\.\w+$/, ''), use: 'Added from a file', size: formatMB(change.sizeMB), technicalName: change.fileName });
+        return log('Settings', `Added a model from ${change.fileName}`);
+      case 'emptyRecycle':
+        needAdministrator();
+        Object.assign(settings.storage, { recycleSize: '', recycleFiles: 0 });
+        return log('Settings', 'Emptied the recycle folder');
+      case 'suggestions':
+        settings.suggestions = change.on;
+        return log('Settings', change.on ? 'Turned on suggestions' : 'Turned off suggestions');
+      case 'saveFromChat':
+        settings.documents.saveFromChat = change.on;
+        return log('Settings', change.on ? 'Turned on saving files from Chat' : 'Turned off saving files from Chat');
+      case 'keepRemoved':
+        needAdministrator();
+        settings.documents.keepRemovedDays = change.days;
+        return log('Settings', `Set removed documents to be kept for ${change.days} days`);
+      case 'profile': {
+        const name = change.name.trim();
+        const person = me();
+        if (!name) throw forbidden('Your name can’t be empty. Nothing was changed.');
+        needFreeName(name, person.id);
+        const before = person.name;
+        Object.assign(person, { name, avatar: change.avatar });
+        for (const owned of [...db.agents.map((a) => a.owner), ...db.worktrees.map((w) => w.owner), ...[...db.reviews.values()].map((r) => r.builder)]) if (owned.id === person.id) owned.name = name;
+        return log('Settings', before === name ? 'Changed their picture' : `Changed their name from ${before} to ${name}`);
+      }
+    }
+  }
+  /** People log in with their name, so two can't share one. */
+  function needFreeName(name: string, except?: string) {
+    if (db.people.some((p) => p.id !== except && p.name.toLowerCase() === name.trim().toLowerCase())) throw forbidden(`Someone here is already called ${name}. Nothing was changed.`);
+  }
+
   const api: OrchestratorApi = {
     async session() {
       await wait();
-      const { id, name, role } = me();
-      return { user: { id, name }, role, workspace: db.workspace };
+      const { id, name, avatar, role } = me();
+      return { user: { id, name, avatar }, role, workspace: db.workspace };
     },
 
     systemInfo: () => listed(controls.system, readSystem, db.system, 'Windows didn’t answer in time. Nothing is wrong with your files.'),
@@ -416,7 +640,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       const next = db.automations.map(publicAutomation).filter((a) => a.nextAt).sort((a, b) => a.nextAt!.localeCompare(b.nextAt!))[0];
       return {
         agentsLive: visibleAgents().filter((a) => a.status === 'Live').length,
-        runsToday: mySessions().filter((x) => isToday(x.at)).length,
+        runsToday: db.work.filter((w) => isMine(w) && isToday(w.at)).length,
         documentsReady: saved().filter((d) => d.status === 'ready').length,
         documentsReading: saved().filter((d) => ['queued', 'reading', 'indexing'].includes(d.status)).length,
         nextAutomation: next && { name: next.name, at: next.nextAt! },
@@ -426,6 +650,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         recentRuns: mySessions().filter((x) => !x.archived).slice(0, 5).map(publicSession),
       };
     }, { agentsLive: 0, runsToday: 0, documentsReady: 0, documentsReading: 0, waitingForApproval: canApprove(me().role) ? 0 : undefined, blockedToday: 0, attention: [], recentRuns: [] }, 'Your work is safe. Try again.'),
+    usage: (range) => listed(controls.usage, () => usage(range), NO_USAGE(range), 'Your work is safe. Try again.'),
 
     listDocuments: () => listed(controls.documents, () => saved().map(publicDoc), [], 'Another copy of Orchestrator may be using them. Close the other window, then try again. Your files are safe.'),
     async *addDocuments(files, { source }) {
@@ -486,8 +711,12 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     }, { ready: 0, reading: 0, attention: 0, locked: 0, sizeMB: 0 }, 'Your files are safe. Try again.'),
 
     startRun,
-    async stopRun(runId) {
-      running.get(runId)?.stop();
+    async listToolEvents(sessionId) {
+      await wait();
+      return copy(findSession(sessionId).tools);
+    },
+    async abortRun(sessionId) {
+      for (const run of running.values()) if (run.sessionId === sessionId) run.stop();
     },
     async stopAll() {
       await wait();
@@ -562,8 +791,9 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       const requiredApprovers = risk === 'High' ? 2 : 1;
       const old = input.replaces ? db.drafts.get(input.replaces) : undefined;
       if (old) {
+        needLatest(old, input.rev ?? old.rev);
         if (input.description !== old.description) old.instructions = writeDraft(input).instructions;
-        Object.assign(old, { description: input.description, access: copy(input.access), risk, requiredApprovers, advanced: advancedFor(old.name, input.access.map((a) => a.folder)) });
+        Object.assign(old, { description: input.description, access: copy(input.access), risk, requiredApprovers, advanced: advancedFor(old.name, input.access.map((a) => a.folder)), rev: old.rev + 1 });
         const agent = findAgent(old.id);
         if (agent.version === 0) agent.access = copy(input.access);
         db.testResults.delete(old.id);
@@ -580,7 +810,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         name = `${foundName} ${n}`;
       }
       const draft: Draft = {
-        ...copy(input), id, name, job: foundJob, risk, requiredApprovers, instructions: written.instructions,
+        ...copy(input), id, name, job: foundJob, risk, requiredApprovers, instructions: written.instructions, rev: 1,
         advanced: advancedFor(name, input.access.map((a) => a.folder)),
       };
       const agent: Agent = { id, name, job: foundJob, owner: { id: me().id, name: me().name }, status: 'Draft', version: 0, versions: [], access: copy(input.access), autoRuns: 'no', hasReview: false };
@@ -593,10 +823,11 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       await wait();
       return copy(mustFind(db.drafts.get(id), 'draft'));
     },
-    async updateDraft(id, change) {
+    async updateDraft(id, change, rev) {
       await wait();
       const draft = mustFind(db.drafts.get(id), 'draft');
-      Object.assign(draft, change);
+      needLatest(draft, rev);
+      Object.assign(draft, change, { rev: rev + 1 });
       findAgent(id).name = draft.name;
       draft.advanced = advancedFor(draft.name, draft.access.map((a) => a.folder));
       // A changed draft has to be tested again.
@@ -604,7 +835,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       return copy(draft);
     },
     async *testDraft(id, sampleDocId) {
-      mustFind(db.drafts.get(id), 'draft');
+      if (!db.skills.some((s) => s.id === id)) mustFind(db.drafts.get(id), 'draft');
       const { script } = db;
       if (!script) {
         await wait();
@@ -627,10 +858,12 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     },
     async submitForApproval(id, approver, note = '') {
       await wait();
-      const draft = mustFind(db.drafts.get(id), 'draft');
+      const skill = db.skills.find((s) => s.id === id);
+      const draft = skill ?? mustFind(db.drafts.get(id), 'draft');
       const tests = db.testResults.get(id);
       if (!tests?.every((t) => t.passed)) throw forbidden('The draft has to pass its tests before it can be sent. Nothing was sent.');
       if (approver === db.currentUserId) throw forbidden('You can’t approve your own agent. Choose someone else.');
+      if (!('risk' in draft)) return void sendSkill(draft, note, approver);
       // An agent that has been live before is compared with what it could do then.
       const sent = findAgent(id);
       const base = draft.basedOn ? findAgent(draft.basedOn) : sent.version > 0 ? sent : undefined;
@@ -685,6 +918,18 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         return log('Approvals', `Approved ${review.agentName} to run on its own`, 'Automations can start it at set times.');
       }
 
+      if (review.about === 'skill') {
+        const s = findSkill(review.agentId);
+        const version = Math.max(0, ...s.versions.map((v) => v.version)) + 1;
+        // One that was already in use is on again. A new one waits until someone turns it on.
+        Object.assign(s, {
+          on: s.stage === 'approved', stage: 'approved', approved: copy(s.needs), changeRequest: undefined,
+          versions: [{ version, at: iso(), note: version === 1 ? 'First version' : 'Has more access' }, ...s.versions],
+        });
+        review.status = 'live';
+        return log('Approvals', `Approved the skill ${s.name}, version ${version}`, s.on ? 'Agents can use it.' : 'It is off until someone turns it on.');
+      }
+
       review.status = 'live';
       const draft = db.drafts.get(id);
       const sent = findAgent(id);
@@ -714,12 +959,16 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         Object.assign(findAgent(review.agentId), { autoRuns: 'no', autoRunsNote: { by: me().name, note } });
         return log('Approvals', `Didn’t let ${review.agentName} run on its own yet`, `Note: ${note}`);
       }
+      if (review.about === 'skill') {
+        findSkill(review.agentId).changeRequest = { by: me().name, note };
+        return log('Approvals', `Asked for changes to the skill ${review.agentName}`, `Note: ${note}`);
+      }
       const agent = findAgent(id);
       Object.assign(agent, { status: agent.version > 0 ? 'Suspended' : 'Draft', hasReview: false, changeRequest: { by: me().name, note } });
       if (!db.drafts.has(id)) {
         db.drafts.set(id, {
           id, name: agent.name, job: agent.job, description: agent.job, instructions: `1. ${agent.job}`, access: withChanges(agent.access, review.permissionChanges), risk: review.risk,
-          requiredApprovers: review.requiredApprovers, advanced: review.advanced,
+          requiredApprovers: review.requiredApprovers, advanced: review.advanced, rev: 1,
         });
       }
       log('Approvals', `Asked for changes to ${review.agentName}`, `Note: ${note}`);
@@ -743,6 +992,46 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       log('Approvals', `Approved a newer reading tool for ${batch.agents.length} agents`, `${batch.agents.join(', ')}. What they can access stays the same.`);
     },
 
+    listSkills: () => listed(controls.skills, () => db.skills.filter((s) => s.stage !== 'suggested' || db.settings.suggestions).map(publicSkill), [], 'Your skills are safe. Try again.'),
+    async setSkillState(id, state) {
+      await wait();
+      const s = findSkill(id);
+      if (state === 'draft') {
+        if (s.stage === 'suggested') s.stage = 'draft';
+        log('Approvals', `Started a draft of the skill ${s.name}`, 'It has to pass its tests and be approved before agents can use it.');
+        return {};
+      }
+      if (state === 'off') {
+        s.on = false;
+        log('Settings', `Turned off the skill ${s.name}`, 'Agents can’t use it until someone turns it on.');
+        return {};
+      }
+      if (s.stage !== 'approved') throw forbidden(`${s.name} has to pass its tests and be approved before it can be turned on. Nothing was changed.`);
+      if (newNeeds(s).length) return { reviewId: publicSkill(s).reviewId ?? sendSkill(s, '') };
+      s.on = true;
+      log('Settings', `Turned on the skill ${s.name}`, s.needs.length ? s.needs.map((n) => `${n.folder}: ${listPermissions(n.can)}.`).join(' ') : 'It needs no folders.');
+      return {};
+    },
+    async removeSkill(id) {
+      await wait();
+      const s = findSkill(id);
+      db.skills = db.skills.filter((x) => x !== s);
+      db.reviews.delete(skillReviewId(s));
+      db.testResults.delete(id);
+      log('Settings', `Removed the skill ${s.name}`, 'Agents can’t use it any more.');
+    },
+    async importSkill(file) {
+      await wait();
+      let name = nameOf(file.name);
+      for (let n = 2; db.skills.some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${nameOf(file.name)} ${n}`;
+      const skill: MockSkill = {
+        id: nextId('skill'), name, stage: 'draft', on: false, agentIds: [], approved: [], versions: [], ...(db.script?.skill(file.name) ?? { description: 'Follows the steps in the imported file.', needs: [] }),
+      };
+      db.skills.unshift(skill);
+      log('Approvals', `Imported the skill ${name}`, 'It is a draft. It has to pass its tests and be approved before agents can use it.');
+      return copy(publicSkill(skill));
+    },
+
     listAutomations: () => listed(controls.automations, () => db.automations.map(publicAutomation), [], 'Your automations are safe, and they still run at their set times. Try again.'),
     async saveAutomation(input) {
       await wait();
@@ -751,12 +1040,19 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       if (agent.status !== 'Live') throw forbidden(`${agent.name} isn’t live, so it can’t be used. Nothing was saved.`);
       if (!canRunAlone(agent.access)) throw forbidden(`${agent.name} can run programs or change system settings, so someone has to start it. Nothing was saved.`);
       if (agent.autoRuns !== 'approved') throw forbidden(`${agent.name} isn’t approved to run on its own yet. Nothing was saved.`);
+      const wrong = input.when.kind === 'custom' ? checkSchedule(input.when.expr, now()) : undefined;
+      if (wrong && 'problem' in wrong) throw forbidden(`${wrong.problem} Nothing was saved.`);
       const old = input.id ? findAutomation(input.id) : undefined;
-      const saved: MockAutomation = { state: 'on', runs: [], ...old, ...copy(input), id: old?.id ?? nextId('automation') };
+      if (old) needLatest(old, input.rev);
+      const saved: MockAutomation = { state: 'on', runs: [], ...old, ...copy(input), id: old?.id ?? nextId('automation'), rev: (old?.rev ?? 0) + 1 };
       if (old) db.automations[db.automations.indexOf(old)] = saved;
       else db.automations.unshift(saved);
       log('Automations', `${old ? 'Changed' : 'Added'} ${saved.name}`, `${agent.name} does the work.`);
       return publicAutomation(saved);
+    },
+    async validateSchedule(expr) {
+      const checked = checkSchedule(expr, now());
+      return 'next' in checked ? { ok: true, next: checked.next.map((d) => d.toISOString()) } : { ok: false, problem: checked.problem };
     },
     async setAutomationState(id, state) {
       await wait();
@@ -786,11 +1082,29 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       log('Automations', on ? 'Turned the scheduler on' : 'Turned the scheduler off', on ? 'Automations run at their set times again.' : 'No automation runs on its own until it is turned on.');
     },
 
-    listSessions: (f) => listed(controls.sessions, () => mySessions().map(publicSession).filter((x) => sessionMatches(x, f)), [], 'Your conversations are safe. Try again.'),
+    listSessions: (f) => listed(controls.sessions, () => mySessions().map(publicSession).filter((x) => sessionMatches(x, f)).sort((a, b) => Number(b.pinned) - Number(a.pinned)), [], 'Your conversations are safe. Try again.'),
     async openSession(id) {
       await wait();
-      const { turns, resume } = findSession(id);
-      return copy({ id, turns, resume });
+      const { title, agentId, turns, resume } = findSession(id);
+      return copy({ id, title, agentId, turns, resume });
+    },
+    async resumeSession(id) {
+      await wait();
+      const x = findSession(id);
+      x.archived = false;
+      const { title, agentId, turns, status } = x;
+      // Work that was stopped starts again, in the same conversation.
+      return copy({ id, title, agentId, turns, resume: x.resume ?? (status === 'Stopped' ? turns.at(-1)?.input : undefined) });
+    },
+    async pinSession(id, pinned) {
+      await wait();
+      findSession(id).pinned = pinned;
+    },
+    async renameSession(id, name) {
+      await wait();
+      const x = findSession(id);
+      if (!name.trim()) throw forbidden('A session needs a name. Nothing was changed.');
+      x.title = name.trim();
     },
     async archiveSession(id, archived) {
       await wait();
@@ -856,6 +1170,66 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         ].join('\r\n'),
       };
     },
+    streamLogs(f) {
+      needLogAccess();
+      if (controls.logs === 'error') throw new ApiError('unavailable', 'The logs are safe and still being recorded. Try again.');
+      let last: LogLine | undefined;
+      let first = true;
+      let open = true;
+      let turn = 0;
+      let wake = () => {};
+      // Not a generator, because a generator can't be closed while it waits for the next line.
+      const newLines = () => {
+        const until = last;
+        const fresh = until ? db.logs.slice(0, Math.max(0, db.logs.findIndex((l) => l.id === until.id))) : db.logs;
+        last = db.logs[0];
+        const ids = new Set(fresh.map((l) => l.id));
+        return cleanLogs(f).filter((l) => ids.has(l.id));
+      };
+      const iterator: AsyncIterator<LogLine[]> = {
+        async next() {
+          if (first) {
+            first = false;
+            await wait();
+            if (controls.logs === 'loading') await new Promise<void>((r) => (wake = r));
+            const lines = newLines();
+            return open ? { done: false, value: controls.logs === 'empty' ? [] : lines } : { done: true, value: undefined };
+          }
+          while (open) {
+            const lines = controls.logs === 'empty' ? [] : newLines();
+            if (lines.length) return { done: false, value: lines };
+            await new Promise<void>((resolve) => {
+              const { chatter } = db.script ?? {};
+              const next = chatter?.[turn++ % chatter.length];
+              const timer = next && controls.logs === 'normal' ? setTimeout(() => trace(next.level, next.source, next.text), tick * 2) : undefined;
+              wake = () => {
+                clearTimeout(timer);
+                watchers.delete(wake);
+                resolve();
+              };
+              watchers.add(wake);
+            });
+          }
+          return { done: true, value: undefined };
+        },
+        async return() {
+          open = false;
+          wake();
+          return { done: true, value: undefined };
+        },
+      };
+      return { [Symbol.asyncIterator]: () => iterator };
+    },
+    async exportLogs(f) {
+      await wait();
+      needLogAccess();
+      const lines = cleanLogs(f);
+      log('Settings', 'Exported the technical logs', plural(lines.length, 'line'));
+      return {
+        name: `Technical-logs-${localDay(now())}.txt`,
+        text: ['Orchestrator technical logs', `Saved ${formatWhen(iso(), now())} by ${me().name}`, 'Logs never include document contents.', '', ...lines.map((l) => `${l.at} | ${l.level} | ${l.source} | ${l.text}`)].join('\r\n'),
+      };
+    },
     async access() {
       await wait();
       return copy(db.access);
@@ -864,50 +1238,48 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       await wait();
       needAdministrator();
       const name = rule.kind === 'folder' ? rule.folder : rule.app;
-      if (db.access.some((r) => r.id === rule.id)) {
-        db.access = db.access.map((r) => (r.id === rule.id ? copy(rule) : r));
-        return log('Settings', `Changed access for ${name}`);
+      const old = db.access.find((r) => r.id === rule.id);
+      if (old) {
+        needLatest(old, rule.rev);
+        Object.assign(old, copy(rule), { rev: rule.rev + 1 });
+        log('Settings', `Changed access for ${name}`);
+        return { rev: old.rev };
       }
       if (db.access.some((r) => r.kind === rule.kind && (r.kind === 'folder' ? r.folder : r.app).toLowerCase() === name.toLowerCase())) throw forbidden(`${name} is already in the list. Nothing was added.`);
-      db.access.push(copy(rule));
+      db.access.push({ ...copy(rule), rev: 1 });
       log('Settings', `Added ${name} to the access list`);
+      return { rev: 1 };
+    },
+    async listPrograms() {
+      await wait();
+      needAdministrator();
+      return copy(db.programs);
+    },
+    async savePrograms(list, policy, { rev, password = '' }) {
+      await wait();
+      needAdministrator();
+      const old = db.programs;
+      needLatest(old, rev);
+      const isIn = (where: typeof list, p: (typeof list)[number]) => where.some((x) => x.name.toLowerCase() === p.name.toLowerCase() && x.folder === p.folder);
+      const added = list.filter((p) => !isIn(old.list, p));
+      if (added.length) checkPassword(password, 'Nothing was added.');
+      if (list.some((p) => !p.name.trim() || !p.folder)) throw forbidden('A program needs a name and a folder. Nothing was changed.');
+      if (list.some((p, i) => isIn(list.slice(0, i), p))) throw forbidden('This program is already on the list for that folder. Nothing was added.');
+      const removed = old.list.filter((p) => !isIn(list, p));
+      db.programs = { policy, list: copy(list), rev: rev + 1 };
+      for (const p of added) log('Settings', `Allowed ${p.name} to run in ${p.folder}`, 'It is on the list of allowed programs.');
+      for (const p of removed) log('Settings', `Took ${p.name} off the list of allowed programs`, `It could run in ${p.folder}.`);
+      if (policy !== old.policy) log('Settings', { ask: 'Set programs to be asked about every time', list: 'Set programs on the list to run without asking', never: 'Set programs to never run' }[policy]);
+      return { rev: rev + 1 };
     },
 
     settings: () => listed(controls.settings, () => ({ ...db.settings, people: db.people }), { ...db.settings, people: db.people }, 'Nothing was changed. Try again.'),
-    async changeSettings(change) {
+    async changeSettings(change, rev) {
       await wait();
-      switch (change.kind) {
-        case 'role': {
-          needAdministrator();
-          const person = mustFind(db.people.find((p) => p.id === change.userId), 'person');
-          if (person.role === 'Administrator' && change.role !== 'Administrator' && db.people.filter((p) => p.role === 'Administrator').length === 1) {
-            throw forbidden(`${person.name} is the only administrator. Make someone else an administrator first.`);
-          }
-          person.role = change.role;
-          return log('Settings', `Gave ${person.name} the ${change.role} role`);
-        }
-        case 'addPerson':
-          needAdministrator();
-          db.people.push({ id: nextId('person'), name: change.name, role: change.role });
-          return log('Settings', `Added ${change.name} as ${change.role}`);
-        case 'addModel':
-          db.settings.models.push({ id: nextId('model'), name: change.fileName.replace(/\.\w+$/, ''), use: 'Added from a file', size: formatMB(change.sizeMB), technicalName: change.fileName });
-          return log('Settings', `Added a model from ${change.fileName}`);
-        case 'emptyRecycle':
-          needAdministrator();
-          Object.assign(db.settings.storage, { recycleSize: '', recycleFiles: 0 });
-          return log('Settings', 'Emptied the recycle folder');
-        case 'suggestions':
-          db.settings.suggestions = change.on;
-          return log('Settings', change.on ? 'Turned on suggestions' : 'Turned off suggestions');
-        case 'saveFromChat':
-          db.settings.documents.saveFromChat = change.on;
-          return log('Settings', change.on ? 'Turned on saving files from Chat' : 'Turned off saving files from Chat');
-        case 'keepRemoved':
-          needAdministrator();
-          db.settings.documents.keepRemovedDays = change.days;
-          return log('Settings', `Set removed documents to be kept for ${change.days} days`);
-      }
+      needLatest(db.settings, rev);
+      applySetting(change, db.settings);
+      db.settings.rev++;
+      return { rev: db.settings.rev };
     },
 
     async createAccount({ name, workspace, password }) {
@@ -932,6 +1304,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       const person = db.people.length === 1 ? db.people[0] : db.people.find((p) => p.name.toLowerCase() === typed);
       // A name nobody has gets the same answer, so it doesn't show who works here.
       if (!person || !isPassword(password)) {
+        trace('Warning', 'Sign-in', 'A wrong password was typed');
         if (++wrongTries < MAX_TRIES) throw new ApiError('password', 'That password isn’t right. Try again.');
         wrongTries = 0;
         lockedUntil = now().getTime() + LOCK_SECONDS * 1000;
@@ -940,6 +1313,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       wrongTries = 0;
       db.currentUserId = person.id;
       log('Settings', 'Logged in');
+      trace('Info', 'Sign-in', 'Someone logged in');
     },
     async logout() {
       await wait();

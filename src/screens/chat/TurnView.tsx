@@ -1,25 +1,40 @@
 import { AlertTriangle, ArrowRight, Check, FileText, FolderCheck, RotateCw, ShieldAlert, SquareTerminal, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { useAction, useApi } from '../../api/hooks';
+import { useAction, useApi, useSession } from '../../api/hooks';
 import type { OutputFile, PendingAction, RunInput, RunResult } from '../../domain/types';
-import { carryOn, setKept, setResult, setScope, startRun, stopTurn, useChat, type Turn } from '../../state/chat';
+import { canAdminister } from '../../domain/words';
+import { carryOn, setKept, setResult, setScope, startRun, useChat, useChatOptions, type Turn } from '../../state/chat';
 import { removeWithUndo } from '../../state/documents';
 import { showToast } from '../../state/ui';
+import { PersonAvatar } from '../../ui/Avatar';
 import { ActionError, Banner, Button, FinishedSteps, LinkButton, Paper, SourceChip, Switch, Timeline } from '../../ui/basics';
 import { FileButton } from '../../ui/files';
 import { Dialog, PasswordDialog } from '../../ui/overlays';
+import { AddProgram } from '../settings/Programs';
 import { ScopeChip } from './Scope';
+import { ToolCards } from './ToolCards';
 
 type EditRequest = (input: RunInput) => void;
 
 export function TurnView({ turn, onEdit }: { turn: Turn; onEdit: EditRequest }) {
+  const user = useSession().data?.user;
+  const { details } = useChatOptions();
+  // While it works the cards are part of the work. Afterwards they stay when they say why it stopped, or on request.
+  const cards = turn.phase !== 'working' && turn.tools.length > 0 && (details || turn.phase === 'waiting' || turn.phase === 'blocked');
   return (
     <>
-      <div className="bubble">
-        <p><span className="sr">You asked: </span>{turn.input.text}</p>
-        {turn.input.file && <SourceChip docId={turn.input.file.docId} name={turn.input.file.name} />}
+      <div className="asked">
+        <div className="stack g4">
+          {user && <p className="muted small">{user.name}</p>}
+          <div className="bubble">
+            <p><span className="sr">You asked: </span>{turn.input.text}</p>
+            {turn.input.file && <SourceChip docId={turn.input.file.docId} name={turn.input.file.name} />}
+          </div>
+        </div>
+        {user && <PersonAvatar name={user.name} avatar={user.avatar} />}
       </div>
       <KeptLine turn={turn} />
+      {cards && <div className="glass-flat"><ToolCards tools={turn.tools} open={details} /></div>}
       <TurnBody turn={turn} onEdit={onEdit} />
     </>
   );
@@ -59,12 +74,13 @@ function workingTitle(turn: Turn) {
   return turn.steps.some((s) => s.done === 'Wrote the note') ? 'Working on your note' : 'Working on your request';
 }
 function Working({ turn }: { turn: Turn }) {
-  const api = useApi();
+  const { details } = useChatOptions();
   const at = turn.steps.findIndex((s) => s.status === 'now');
   return (
     <section className="glass-flat pad stack g16">
-      <div className="cluster"><h2 className="grow">{workingTitle(turn)}</h2><Button onClick={() => void stopTurn(api, turn)}>Stop</Button></div>
+      <h2>{workingTitle(turn)}</h2>
       <Timeline steps={turn.steps} />
+      <ToolCards tools={turn.tools} open={details} />
       <p className="sr" aria-live="polite">{at >= 0 && `${turn.steps[at]!.doing}, step ${at + 1} of ${turn.steps.length}`}</p>
       <p className="muted">You can keep using other screens. {turn.action || !turn.steps.some((s) => s.done === 'Wrote the note') ? 'The result' : 'The note'} will be here when it is done.</p>
     </section>
@@ -73,6 +89,8 @@ function Working({ turn }: { turn: Turn }) {
 
 function WaitingAction({ turn, action, onEdit }: { turn: Turn; action: PendingAction; onEdit: EditRequest }) {
   const api = useApi();
+  const role = useSession().data?.role;
+  const [adding, setAdding] = useState(false);
   const decide = useAction(async (a, d: 'approve' | 'change' | 'cancel') => {
     await a.decideAction(action.id, d);
     if (d === 'approve') carryOn(turn.key);
@@ -94,7 +112,10 @@ function WaitingAction({ turn, action, onEdit }: { turn: Turn; action: PendingAc
         <pre className="mono command" style={{ margin: 0 }}>{action.command}</pre>
         <p className="muted">Runs in a sealed test area with no internet.</p>
         <ActionError error={decide.error} />
-        <div className="cluster"><Button kind="primary" busy={decide.busy} onClick={() => decide.go('approve')}>Allow once</Button><Button disabled={decide.busy} onClick={() => decide.go('cancel')}>Cancel</Button></div>
+        <div className="cluster"><Button kind="primary" busy={decide.busy} onClick={() => decide.go('approve')}>Allow once</Button><Button disabled={decide.busy} onClick={() => decide.go('cancel')}>Cancel</Button>
+          {role && canAdminister(role) && <button type="button" className="link-btn push" onClick={() => setAdding(true)}>Always allow this</button>}</div>
+        {role && !canAdminister(role) && <p className="muted small">An administrator can allow this program for good in Settings.</p>}
+        {adding && <AddProgram name={action.program} folder={action.folder} onClose={() => setAdding(false)} onAdded={() => showToast(`${action.program} is on the list. Choose Allow once to run it this time.`)} />}
       </section>
     );
   }

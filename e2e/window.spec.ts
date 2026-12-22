@@ -3,7 +3,7 @@ import { check, expect, openState, openWithSamples, settled, still, test } from 
 
 const SIZES = [[1024, 700], [1366, 768], [1920, 1080], [2560, 1440]] as const;
 /** A conversation and the forms keep a comfortable width. Everything else is as wide as the panel. */
-const FULL = ['Home: approver', 'Documents: normal', 'Agents: updates waiting', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Audit log: normal', 'Settings: administrator', 'Review: high risk'];
+const FULL = ['Home: approver', 'Documents: normal', 'Agents: updates waiting', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Audit log: normal', 'Settings: administrator', 'Review: high risk', 'Skills: normal', 'Technical logs: normal'];
 const NARROW = ['Chat: answer ready', 'Create an agent: normal'];
 
 const layout = (page: Page) => page.evaluate(() => {

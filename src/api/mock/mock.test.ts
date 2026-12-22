@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AutomationInput, Draft, RunEvent, RunInput, SessionFilter } from '../../domain/types';
+import type { AutomationInput, Draft, RunEvent, RunInput, SessionFilter, SettingsChange } from '../../domain/types';
 import { localDay } from '../../domain/words';
 import { sampleState } from '../../fixtures/sampleData';
 import { createMockApi } from './createMockApi';
@@ -24,6 +24,7 @@ const waiting = async ({ api }: Mock) => (await api.dashboard()).attention.flatM
 const last = <T,>(list: T[]) => list[list.length - 1]!;
 const runWith = ({ api }: Mock, input: RunInput, decide: 'approve' | 'change' | 'cancel') =>
   collect<RunEvent>(api.startRun(input), (e) => e.type === 'needsApproval' && setTimeout(() => void api.decideAction(e.action.id, decide)));
+const changeSetting = async ({ api }: Pick<Mock, 'api'>, change: SettingsChange) => api.changeSettings(change, (await api.settings()).rev);
 async function testedDraft({ api }: Mock, folder: string, can: Draft['access'][number]['can']) {
   const draft = await api.createDraft({ description: 'Write the shift note.', access: [{ folder, can }] });
   await collect(api.testDraft(draft.id));
@@ -119,8 +120,8 @@ describe('a fresh install', () => {
     expect(last(events).doc).toMatchObject({ status: 'ready', sizeMB: 0.000005 });
     // Nothing has counted the pages, so no number is made up.
     expect(events.every((e) => e.doc.pageCount === undefined && e.doc.pagesRead === undefined)).toBe(true);
-    await api.updateAccess({ kind: 'folder', id: 'f1', folder: 'Plans', sensitivity: 'Normal', can: ['look'] });
-    await expect(api.updateAccess({ kind: 'folder', id: 'f2', folder: 'plans', sensitivity: 'Normal', can: ['look'] })).rejects.toThrow('already in the list');
+    await api.updateAccess({ kind: 'folder', id: 'f1', folder: 'Plans', sensitivity: 'Normal', can: ['look'], rev: 0 });
+    await expect(api.updateAccess({ kind: 'folder', id: 'f2', folder: 'plans', sensitivity: 'Normal', can: ['look'], rev: 0 })).rejects.toThrow('already in the list');
     const first = await api.createDraft({ description: 'Read the plans. List what is due.', access: [{ folder: 'Plans', can: ['look'] }] });
     expect(first).toMatchObject({ name: 'New agent', job: 'Read the plans.', instructions: '1. Read the plans.\n2. List what is due.' });
     // A second draft never writes over the first.
@@ -164,7 +165,7 @@ describe('runs', () => {
     if (end.type !== 'result' || end.result.kind !== 'files') throw new Error('expected moved files');
     expect(end.result.moved).toBe(12);
     await mock.api.undo(end.result.actionId);
-    const work = (await mock.api.listSessions(EVERYTHING))[0]!;
+    const work = (await mock.api.listSessions(EVERYTHING)).find((s) => !s.pinned)!;
     expect(last((await mock.api.openSession(work.id)).turns).end).toMatchObject({ type: 'result', result: { undone: true } });
   });
   it.each(['change', 'cancel'] as const)('moves nothing on %s', async (decision) => {
@@ -211,7 +212,7 @@ describe('approval', () => {
   it('needs passed tests before sending, and new tests after an edit', async () => {
     const mock = make();
     const draft = await testedDraft(mock, 'Shift logs', ['look']);
-    await mock.api.updateDraft(draft.id, { instructions: '1. Something else' });
+    await mock.api.updateDraft(draft.id, { instructions: '1. Something else' }, draft.rev);
     await expect(mock.api.submitForApproval(draft.id, 'arun')).rejects.toThrow('pass its tests');
   });
   it('refuses self-approval, engineers and failed security tests', async () => {
@@ -246,7 +247,7 @@ describe('approval', () => {
     const mock = make();
     const before = (await mock.api.listAgents()).length;
     const draft = await mock.api.createDraft({ description: 'Read the shift log.', access: [{ folder: 'Shift logs', can: ['look'] }] });
-    await mock.api.updateDraft(draft.id, { name: 'Night note' });
+    await mock.api.updateDraft(draft.id, { name: 'Night note' }, draft.rev);
     const again = await mock.api.createDraft({ description: 'Read the shift log.', access: [{ folder: 'Shift logs', can: ['look', 'change'] }], replaces: draft.id });
     expect(again).toMatchObject({ id: draft.id, name: 'Night note', risk: 'Medium' });
     // The seeded draft of the same name is carried on, so nothing is added.
@@ -272,7 +273,7 @@ describe('approval', () => {
   });
   it('turns an approved suggestion into the next version, with the same access', async () => {
     const mock = make();
-    await mock.api.changeSettings({ kind: 'suggestions', on: true });
+    await changeSetting(mock, { kind: 'suggestions', on: true });
     const agent = (await mock.api.listAgents()).find((a) => a.suggestion)!;
     const draft = await mock.api.createDraft({ description: agent.suggestion!, access: agent.access, basedOn: agent.id });
     await collect(mock.api.testDraft(draft.id));
@@ -291,11 +292,11 @@ describe('rules', () => {
     const mock = make();
     const rule = (await mock.api.access())[0]!;
     await expect(mock.api.updateAccess(rule)).rejects.toThrow('administrator');
-    await expect(mock.api.changeSettings({ kind: 'emptyRecycle' })).rejects.toThrow('administrator');
+    await expect(changeSetting(mock, { kind: 'emptyRecycle' })).rejects.toThrow('administrator');
     mock.control.setRole('Administrator');
-    await mock.api.changeSettings({ kind: 'emptyRecycle' });
+    await changeSetting(mock, { kind: 'emptyRecycle' });
     expect((await mock.api.settings()).storage.recycleFiles).toBe(0);
-    await expect(mock.api.changeSettings({ kind: 'role', userId: 'kavitha', role: 'Engineer' })).rejects.toThrow('only administrator');
+    await expect(changeSetting(mock, { kind: 'role', userId: 'kavitha', role: 'Engineer' })).rejects.toThrow('only administrator');
   });
   it('unlocks a file with its password, and keeps it safe without', async () => {
     const { api } = make();
@@ -311,7 +312,7 @@ describe('rules', () => {
 });
 
 describe('automations', () => {
-  const digest = (agentId: string): AutomationInput => ({ name: 'Pump digest', agentId, task: 'List what was done.', when: { kind: 'day', time: '06:00' }, catchUp: true });
+  const digest = (agentId: string): AutomationInput => ({ name: 'Pump digest', agentId, task: 'List what was done.', when: { kind: 'day', time: '06:00' }, catchUp: true, rev: 0 });
   it('needs a live agent that is approved to run on its own', async () => {
     const mock = make();
     await expect(mock.api.saveAutomation(digest('code-writer'))).rejects.toThrow('run programs');
@@ -439,7 +440,7 @@ describe('documents', () => {
   });
   it('does not keep files from Chat when that is turned off', async () => {
     const { api } = make();
-    await api.changeSettings({ kind: 'saveFromChat', on: false });
+    await changeSetting({ api }, { kind: 'saveFromChat', on: false });
     const [first] = await collect(api.addDocuments([file('Private.pdf')], { source: 'chat' }));
     expect(first!.doc.temporary).toBe(true);
     expect((await api.listDocuments()).some((d) => d.name === 'Private.pdf')).toBe(false);

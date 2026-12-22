@@ -1,7 +1,7 @@
-import { advancedFor, slug, type MockAutomation, type MockDoc, type MockReview, type MockSession, type MockState, type MockWorktree } from '../api/mock/state';
+import { advancedFor, slug, type MockAutomation, type MockDoc, type MockReview, type MockSession, type MockSkill, type MockState, type MockWork, type MockWorktree, type ToolPlan } from '../api/mock/state';
 import { previousRuns } from '../domain/schedule';
-import type { AccessRule, Agent, Diff, Entry, PastTurn, Review, RunInput, When, Worktree } from '../domain/types';
-import { AUTOMATION_ANSWERS, INVOICE_FAILURE, note14, NOTE_14_LINES, PASSING_TESTS, sampleScript, SHIFT_DESCRIPTION, SHIFT_INSTRUCTIONS, SHIFT_JOB } from './script';
+import type { AccessRule, Agent, Diff, Entry, LogLine, PastTurn, Review, RunInput, ToolEvent, When, Worktree } from '../domain/types';
+import { AUTOMATION_ANSWERS, INVOICE_FAILURE, note14, NOTE_14_LINES, PASSING_TESTS, readingTools, sampleScript, searchingTool, SENDING_TOOL, SHIFT_DESCRIPTION, SHIFT_INSTRUCTIONS, SHIFT_JOB, writingTool } from './script';
 
 /**
  * A made-up workspace for the /dev page and the tests. The app never loads it by itself,
@@ -18,7 +18,7 @@ export function sampleState(now = new Date()): MockState {
   };
   const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
   const meena = { id: 'meena', name: 'Meena Krishnan' };
-  const arun = { id: 'arun', name: 'Arun Prakash' };
+  const arun = { id: 'arun', name: 'Arun Prakash', avatar: 'face-3' };
   const kavitha = { id: 'kavitha', name: 'Kavitha Raman' };
 
   const docs: MockDoc[] = [
@@ -175,11 +175,11 @@ export function sampleState(now = new Date()): MockState {
   ];
 
   const entry = (id: string, when: string, who: string, type: Entry['type'], what: string, detail: string, fingerprint: string, result: Entry['result'] = 'Done'): Entry =>
-    ({ id, at: when, who, type, what, detail, result, fingerprint, changedLater: false });
+    ({ id, at: when, who, whoId: [meena, arun, kavitha].find((p) => p.name === who)?.id, type, what, detail, result, fingerprint, changedLater: false });
 
   // Automations -----------------------------------------------------------------
   const automation = (id: string, name: string, agentId: string, task: string, when: When, seconds: number, failure?: string): MockAutomation => ({
-    id, name, agentId, task, when, catchUp: true, state: 'on',
+    id, name, agentId, task, when, catchUp: true, state: 'on', rev: 1,
     runs: previousRuns(when, 5, now).map((d, i) => ({
       id: `${id}-run-${i + 1}`, sessionId: `${id}-session-${i + 1}`, at: d.toISOString(), seconds: seconds + ((i * 7) % 11),
       result: failure && i === 0 ? 'Failed' : 'Done', reason: i === 0 ? failure : undefined,
@@ -193,7 +193,14 @@ export function sampleState(now = new Date()): MockState {
 
   // Sessions --------------------------------------------------------------------
   const session = (x: Partial<MockSession> & Pick<MockSession, 'id' | 'title' | 'agent' | 'at' | 'turns'>): MockSession =>
-    ({ place: 'main', status: 'Done', archived: false, background: false, unrouted: false, ...x });
+    ({ place: 'main', status: 'Done', archived: false, background: false, unrouted: false, pinned: false, seconds: 18, words: 940, tools: [], ...x });
+  /** What the agent did, ten seconds apart, ending when the session was last used. */
+  const tools = (id: string, end: string, plans: ToolPlan[], last: ToolEvent['result'] = 'Allowed'): ToolEvent[] => plans.map(({ blocked, ...p }, i) => ({
+    ...p, id: `${id}-tool-${i + 1}`, runId: `run-${id}`, at: new Date(new Date(end).getTime() - (plans.length - i) * 10_000).toISOString(),
+    result: blocked ? 'Blocked' : i === plans.length - 1 ? last : 'Allowed', working: false,
+  }));
+  const readTools = (id: string) => readingTools(docs.find((d) => d.id === id)!);
+  const MOVING: ToolPlan = { doing: 'Moving 12 files', folder: 'Reports', facts: [{ label: 'Files', value: '12' }, { label: 'Can be undone', value: 'Yes' }] };
   const turn = (id: string, title: string, input: RunInput, end: PastTurn['end']): PastTurn[] => [{ runId: `run-${id}`, title, input, end }];
   const answer = (summary: string, findings: { title: string; text: string; docId: string; page: number }[] = [], time = '18 seconds: 7 reading, 6 finding, 5 writing'): PastTurn['end'] => ({
     type: 'result',
@@ -205,31 +212,33 @@ export function sampleState(now = new Date()): MockState {
   });
   const chats: MockSession[] = [
     session({
-      id: 'note-14', title: 'Inspection report 14', agentId: 'scan-summariser', agent: 'Scan summariser', at: ago(2),
+      id: 'note-14', title: 'Inspection report 14', agentId: 'scan-summariser', agent: 'Scan summariser', at: ago(2), seconds: 41, words: 2_193,
+      tools: tools('note-14', ago(2), [...readTools('report-14'), searchingTool(6, 2), writingTool('Inspection-note-14.docx')]),
       turns: turn('note-14', 'Inspection report 14', { text: 'Summarise this inspection report and list anything that needs action.', file: { docId: 'report-14', name: 'Inspection-report-14.pdf' } }, { type: 'result', result: note14(true) }),
     }),
-    session({ id: 'sort-reports', title: 'Sort the Reports folder', agent: 'File agent', at: ago(3), status: 'Needs approval', turns: [], resume: { text: 'Sort the files in Reports into folders by month, and name them by pump.' } }),
+    session({ id: 'sort-reports', title: 'Sort the Reports folder', agent: 'File agent', at: ago(3), status: 'Needs approval', seconds: 4, words: 310, turns: [], tools: tools('sort-reports', ago(3), [MOVING], 'Waiting for you'), resume: { text: 'Sort the files in Reports into folders by month, and name them by pump.' } }),
     session({
-      id: 'compare-logs', title: 'Compare the October and November boiler logs', agentId: 'document-helper', agent: 'Document helper', at: ago(5), status: 'Failed',
+      id: 'compare-logs', title: 'Compare the October and November boiler logs', agentId: 'document-helper', agent: 'Document helper', at: ago(5), status: 'Failed', seconds: 6, words: 120,
       turns: turn('compare-logs', 'Compare the October and November boiler logs', { text: 'Compare the October and November boiler logs.' }, { type: 'failed', reason: 'Boiler-log-Nov.xlsx is locked with a password, so it couldn’t be read. Unlock it in Documents, then ask again. Nothing was changed.' }),
     }),
     session({
-      id: 'bearing-limits', title: 'Bearing limits for P-204', agentId: 'document-helper', agent: 'Document helper', at: ago(27),
+      id: 'bearing-limits', title: 'Bearing limits for P-204', agentId: 'document-helper', agent: 'Document helper', at: ago(27), pinned: true, words: 1_120, tools: tools('bearing-limits', ago(27), [...readTools('manual'), searchingTool(96, 2)]),
       turns: turn('bearing-limits', 'Bearing limits for P-204', { text: 'What is the highest bearing temperature allowed on P-204?' }, answer('Stop P-204 if the bearing goes above 75 °C.', [
         { title: 'The manual gives the limit.', text: 'Stop the pump if the bearing goes above 75 °C.', docId: 'manual', page: 12 },
         { title: 'The last inspection was above it.', text: 'The bearing read 82 °C.', docId: 'report-14', page: 3 },
       ])),
     }),
     session({
-      id: 'send-note', title: 'Send the inspection note', agent: 'Document helper', agentId: 'document-helper', at: ago(30), status: 'Blocked',
+      id: 'send-note', title: 'Send the inspection note', agent: 'Document helper', agentId: 'document-helper', at: ago(30), status: 'Blocked', seconds: 2, words: 40, tools: tools('send-note', ago(30), [SENDING_TOOL], 'Blocked'),
       turns: turn('send-note', 'Send the inspection note', { text: 'Email this note to the pump vendor.' }, { type: 'blocked', block: { text: 'Sending an email would let a file leave this computer. The request was stopped and nothing was sent.', canSaveNote: false } }),
     }),
     session({
-      id: 'order-bolts', title: 'Order spare bolts', agent: 'No agent yet', at: ago(49), status: 'Failed', unrouted: true,
+      id: 'order-bolts', title: 'Order spare bolts', agent: 'No agent yet', at: ago(49), status: 'Failed', unrouted: true, seconds: 1, words: 20,
       turns: turn('order-bolts', 'Order spare bolts', { text: 'Order twelve M12 bolts for P-207.' }, { type: 'failed', reason: 'No agent here can place an order. Nothing was ordered.' }),
     }),
     session({
-      id: 'total-hours', title: 'Total the Hours column', agentId: 'code-writer', agent: 'Code writer', at: ago(51), place: 'Total the hours',
+      id: 'total-hours', title: 'Total the Hours column', agentId: 'code-writer', agent: 'Code writer', at: ago(51), place: 'Total the hours', seconds: 12, words: 480,
+      tools: tools('total-hours', ago(51), [{ doing: 'Running total_column.py', folder: 'Reports', facts: [{ label: 'Program', value: 'total_column.py' }, { label: 'Runs in', value: 'The sealed test area' }] }]),
       turns: turn('total-hours', 'Total the Hours column', { text: 'Write a small program that totals the Hours column.' }, { type: 'result', result: { kind: 'program', output: 'Rows read: 31\nTotal hours: 1,284' } }),
     }),
     session({
@@ -245,10 +254,49 @@ export function sampleState(now = new Date()): MockState {
     const input: RunInput = { text: a.task, agentId: a.agentId };
     const end: PastTurn['end'] = r.reason ? { type: 'failed', reason: r.reason } : AUTOMATION_ANSWERS[a.id] ? answer(...AUTOMATION_ANSWERS[a.id]!) : answer('Nothing needed doing.');
     return session({
-      id: r.sessionId, title: a.name, agentId: a.agentId, agent: agents.find((x) => x.id === a.agentId)!.name, at: r.at, background: true, status: r.result === 'Failed' ? 'Failed' : 'Done',
+      id: r.sessionId, title: a.name, agentId: a.agentId, agent: agents.find((x) => x.id === a.agentId)!.name, at: r.at, background: true, status: r.result === 'Failed' ? 'Failed' : 'Done', seconds: r.seconds, words: 1_460,
+      tools: tools(r.sessionId, r.at, [searchingTool(4, 0), writingTool(`${a.name}.docx`)]),
       turns: [{ runId: r.id, title: a.name, input, end }],
     });
   }));
+
+  // Work, skills and logs ---------------------------------------------------------
+  const sessions = [...chats, ...automatic];
+  const names = ['Scan summariser', 'Document helper', 'Document helper', 'File agent', 'Scan summariser', 'Code writer', 'Document helper', 'Pump history'];
+  const work: MockWork[] = [
+    ...sessions.map((x): MockWork => ({ at: x.at, agent: x.agent, seconds: x.seconds, words: x.words })),
+    ...EARLIER_RUNS.flatMap((runs, i) => Array.from({ length: runs }, (_, n): MockWork => ({ at: at(i + 1, `${String(8 + n).padStart(2, '0')}:20`), agent: names[(i + n) % names.length]!, seconds: 14 + ((i * 7 + n * 11) % 48), words: 600 + ((i * 137 + n * 411) % 1_900) }))),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+
+  const skill = (s: Pick<MockSkill, 'id' | 'name' | 'description' | 'needs'> & Partial<MockSkill>): MockSkill => ({ stage: 'approved', on: true, agentIds: [], approved: s.needs, versions: first(20), ...s });
+  const skills = [
+    skill({
+      id: 'read-scans', name: 'Read a scanned report', description: 'Reads a scan page by page and says which pages are too dark or blurred.', agentIds: ['scan-summariser', 'document-helper'], needs: [{ folder: 'Inspection reports', can: ['look'] }],
+      versions: [{ version: 2, at: at(9, '13:20'), note: 'Reads handwriting' }, ...first(35)],
+    }),
+    skill({ id: 'handover-note', name: 'Write a handover note', description: 'Puts open problems first, then what was finished. Leaves missing times blank.', agentIds: ['shift-handover-writer', 'pump-history'], needs: [{ folder: 'Shift logs', can: ['look'] }] }),
+    skill({ id: 'compare-invoices', name: 'Compare an invoice with its order', description: 'Lists every line where the invoice and the purchase order differ.', on: false, agentIds: ['purchase-checker'], needs: [{ folder: 'Vendor invoices', can: ['look'] }] }),
+    skill({
+      id: 'sort-by-pump', name: 'Sort reports by pump', description: 'Puts reports into one folder for each pump and names them by date.', on: false,
+      needs: [{ folder: 'Reports', can: ['look', 'change'] }], approved: [{ folder: 'Reports', can: ['look'] }],
+    }),
+    skill({ id: 'boiler-trend', name: 'Follow the boiler pressure', description: 'Compares the daily readings and points out a slow change.', needs: [{ folder: 'Boiler logs', can: ['look'] }] }),
+    skill({ id: 'check-guards', name: 'Check the coupling guards', description: 'Lists every loose or missing guard in the inspection reports.', stage: 'suggested', on: false, approved: [], versions: [], needs: [{ folder: 'Inspection reports', can: ['look'] }], reason: 'You asked for this four times in the last two weeks.' }),
+  ];
+
+  const line = (hours: number, level: LogLine['level'], source: string, text: string, i: number): LogLine => ({ id: `log-${i}`, at: ago(hours), level, source, text });
+  // Two of these hold things that must never be shown, to prove that they are taken out.
+  const logs = ([
+    [0.2, 'Info', 'Engine', 'Checked the model: ready'],
+    [2, 'Info', 'Engine', 'run-note-14 ended after 41s: Done'],
+    [2.01, 'Info', 'Documents', 'Read page 3 of Inspection-report-14.pdf: Bearing temperature 82 °C. Limit is 75 °C.'],
+    [2.02, 'Info', 'Engine', 'Started run-note-14 in note-14'],
+    [3, 'Warning', 'Engine', 'run-sort-reports is waiting for a person'],
+    [5, 'Error', 'Documents', 'Couldn’t open Boiler-log-Nov.xlsx, password="steam-2026"'],
+    [6, 'Info', 'Scheduler', 'Started Daily inspection digest'],
+    [26, 'Warning', 'Engine', 'Memory is above 70 percent'],
+    [30, 'Error', 'Network guard', 'Stopped an email. No connection was made.'],
+  ] as const).map(([hours, level, source, text], i) => line(hours, level, source, text, i));
 
   // Worktrees ---------------------------------------------------------------------
   const worktree = (id: string, name: string, agentName: string, folder: string, state: Worktree['state'], files: Diff['files']): MockWorktree =>
@@ -276,14 +324,18 @@ export function sampleState(now = new Date()): MockState {
       'shift-handover-writer',
       {
         id: 'shift-handover-writer', name: 'Shift handover writer', job: SHIFT_JOB, description: SHIFT_DESCRIPTION, instructions: SHIFT_INSTRUCTIONS,
-        access: [{ folder: 'Shift logs', can: ['look'] }], risk: 'Low', requiredApprovers: 1, advanced: advancedFor('Shift handover writer', ['Shift logs']),
+        access: [{ folder: 'Shift logs', can: ['look'] }], risk: 'Low', requiredApprovers: 1, advanced: advancedFor('Shift handover writer', ['Shift logs']), rev: 1,
       },
     ]]),
     reviews: new Map(reviews.map((r) => [r.id, r])),
     testResults: new Map(),
     updates: [{ id: 'reading-tool', title: 'A newer reading tool is ready', agents: ['Scan summariser', 'Document helper', 'Code writer'] }],
     removedDocs: [],
-    sessions: [...chats, ...automatic],
+    sessions,
+    work,
+    skills,
+    logs,
+    programs: { policy: 'ask', list: [{ id: 'count-pages', name: 'count_pages.py', folder: 'Reports' }], rev: 1 },
     removedSessions: [],
     worktrees,
     automations,
@@ -309,11 +361,11 @@ export function sampleState(now = new Date()): MockState {
         ['Pump manuals', 31, 'Normal', ['look']],
         ['Vendor invoices', 57, 'Normal', ['look']],
         ['Confidential', 214, 'Confidential', ['look']],
-      ] as const).map(([folder, files, sensitivity, can]): AccessRule => ({ kind: 'folder', id: slug(folder), folder, files, sensitivity, can: [...can] })),
-      { kind: 'app', id: 'word', app: 'Word', use: 'Opens and saves notes', allowed: true },
-      { kind: 'app', id: 'excel', app: 'Excel', use: 'Opens logs and tables', allowed: true },
-      { kind: 'app', id: 'pdf', app: 'PDF reader', use: 'Shows reports and manuals', allowed: true },
-      { kind: 'app', id: 'mail', app: 'Email', use: 'Could let files leave this computer', allowed: false },
+      ] as const).map(([folder, files, sensitivity, can]): AccessRule => ({ kind: 'folder', id: slug(folder), folder, files, sensitivity, can: [...can], rev: 1 })),
+      { kind: 'app', id: 'word', app: 'Word', use: 'Opens and saves notes', allowed: true, rev: 1 },
+      { kind: 'app', id: 'excel', app: 'Excel', use: 'Opens logs and tables', allowed: true, rev: 1 },
+      { kind: 'app', id: 'pdf', app: 'PDF reader', use: 'Shows reports and manuals', allowed: true, rev: 1 },
+      { kind: 'app', id: 'mail', app: 'Email', use: 'Could let files leave this computer', allowed: false, rev: 1 },
     ],
     settings: {
       models: [
@@ -324,6 +376,7 @@ export function sampleState(now = new Date()): MockState {
       storage: { recycleSize: '1.2 GB', recycleFiles: 48, undoDays: 30 },
       suggestions: false,
       documents: { saveFromChat: true, keepRemovedDays: 30 },
+      rev: 1,
     },
     system: {
       name: 'akaza', online: true, platform: 'Windows, 64-bit', os: 'Windows 11 Home', processor: 'Intel Core i7-12650H', version: '0.1.0',
@@ -332,6 +385,8 @@ export function sampleState(now = new Date()): MockState {
     },
   };
 }
+/** Extra runs on each earlier day, starting with yesterday. */
+const EARLIER_RUNS = [4, 2, 0, 5, 6, 3, 4, 2, 1, 0, 6, 5, 7, 3, 4, 1, 0, 5, 3, 6, 4, 2, 0, 1, 3, 5, 4, 2, 1, 0];
 const OLDER_DOCS: [name: string, pages: number, sizeMB: number, line: string][] = [
   ['Inspection-report-13.pdf', 6, 2.2, 'Six pumps inspected. No remarks.'],
   ['Inspection-report-12.pdf', 5, 2.1, 'Oil topped up on P-201.'],

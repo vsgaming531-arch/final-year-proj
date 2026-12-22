@@ -145,9 +145,10 @@ test('component page', async ({ page }) => {
 for (const [label, width, height] of [['at the minimum size', 1024, 700], ['at 200% zoom', 512, 350]] as const) {
   test(`nothing is cut off ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    for (const name of ['Home: approver', 'Chat: answer ready', 'Chat: preview changes', 'Documents: normal', 'Documents: duplicate', 'Automations: normal', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Worktrees: changes opened', 'Agents: updates waiting', 'Agents: agent opened', 'Review: high risk', 'Audit log: normal', 'Audit log: tampered', 'Settings: administrator', 'Create an agent: normal']) {
+    for (const name of ['Home: approver', 'Chat: answer ready', 'Chat: preview changes', 'Documents: normal', 'Documents: duplicate', 'Automations: normal', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Worktrees: changes opened', 'Agents: updates waiting', 'Agents: agent opened', 'Review: high risk', 'Audit log: normal', 'Audit log: tampered', 'Settings: administrator', 'Create an agent: normal', 'Chat: activity shown', 'Chat: program for an administrator', 'Skills: suggested', 'Skills: draft', 'Technical logs: normal']) {
       await openState(page, name);
       await settled(page, name);
+      if (name === 'Skills: suggested') await expect(page.getByRole('button', { name: 'Suggested' })).toBeVisible();
       await still(page);
       const cut = await page.evaluate(() => {
         const wide = [...document.querySelectorAll<HTMLElement>('main *, .nav *, [role=dialog] *')]

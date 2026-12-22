@@ -1,13 +1,30 @@
 import type {
-  AccessRule, AdvancedInfo, Agent, Automation, AutomationInput, AutomationRun, Diff, Doc, Draft, Entry, OutputFile, PastTurn, PendingAction, Person, Review, RunInput, RunProblem, RunResult,
-  Session, Settings, SystemInfo, TestResult, UpdateBatch, Worktree,
+  AccessRule, AdvancedInfo, Agent, Automation, AutomationInput, AutomationRun, Diff, Doc, Draft, Entry, FolderAccess, LogLine, OutputFile, PastTurn, PendingAction, Person, ProgramRules, Review,
+  RunInput, RunProblem, RunResult, Session, Settings, Skill, SystemInfo, TestResult, ToolEvent, UpdateBatch, Worktree,
 } from '../../domain/types';
 
 export type MockDoc = Omit<Doc, 'usedIn'>;
-export type MockSession = Session & { turns: PastTurn[]; resume?: RunInput; owner?: string };
+export type MockSession = Session & { turns: PastTurn[]; tools: ToolEvent[]; resume?: RunInput; owner?: string };
 export type MockAutomation = Required<AutomationInput> & { state: Automation['state']; runs: AutomationRun[] };
 export type MockWorktree = Worktree & { diff: Diff };
 export type MockReview = Review & { sentTo: string[] };
+export type MockSkill = Pick<Skill, 'id' | 'name' | 'description' | 'stage' | 'needs' | 'versions' | 'changeRequest' | 'reason'> & {
+  on: boolean;
+  agentIds: string[];
+  /** What was approved. Anything in `needs` beyond this has to be approved first. */
+  approved: FolderAccess[];
+};
+/** One run, for "Activity" on Home. It outlives its session. */
+export interface MockWork {
+  at: string;
+  agent: string;
+  owner?: string;
+  /** 0 while it is working. */
+  seconds: number;
+  words: number;
+}
+/** Something the agent does during a step. */
+export type ToolPlan = Pick<ToolEvent, 'doing' | 'folder' | 'facts'> & { blocked?: boolean };
 export type RunScenario = 'working' | 'answer' | 'error' | 'blocked' | 'move' | 'program' | 'system';
 type StepNames = [doing: string, done: string][];
 
@@ -23,7 +40,11 @@ export interface Script {
   handlers: Partial<Record<RunScenario, string>>;
   answer(input: RunInput, db: MockState): RunResult;
   problem: RunProblem;
-  action(kind: PendingAction['kind'], id: string): PendingAction;
+  /** What it does during each step, in the order of `steps`. Names and counts only. */
+  tools(scenario: RunScenario, input: RunInput, db: MockState): ToolPlan[][];
+  /** How much was read and written for an answer. */
+  words(input: RunInput): number;
+  action(kind: PendingAction['kind'], id: string, input: RunInput): PendingAction;
   moved: { folder: string; how: string };
   programOutput: string;
   /** The note that can be kept when a request is blocked. */
@@ -33,10 +54,17 @@ export interface Script {
   failedTest: TestResult;
   draft(description: string): { name: string; job: string; instructions?: string } | undefined;
   automationSteps: StepNames;
+  automationTools(a: MockAutomation, db: MockState): ToolPlan[][];
   automationAnswer(a: MockAutomation, db: MockState): RunResult;
   automationFailure(a: MockAutomation, db: MockState): string | undefined;
   /** What is wrong with a file that was just read. */
   fileProblem(name: string): Pick<MockDoc, 'status' | 'problem'> | undefined;
+  /** What an imported skill file asks for. */
+  skill(fileName: string): Pick<Skill, 'description' | 'needs'> | undefined;
+  /** What the engine writes while someone watches the technical logs. */
+  chatter: Pick<LogLine, 'level' | 'source' | 'text'>[];
+  /** The change someone else makes while the person is still editing. */
+  editElsewhere(record: object): void;
 }
 
 export interface MockState {
@@ -57,6 +85,11 @@ export interface MockState {
   worktrees: MockWorktree[];
   automations: MockAutomation[];
   schedulerOn: boolean;
+  skills: MockSkill[];
+  /** The newest first, like `activity`. */
+  work: MockWork[];
+  programs: ProgramRules;
+  logs: LogLine[];
   activity: Entry[];
   access: AccessRule[];
   settings: Omit<Settings, 'people'>;
@@ -68,8 +101,8 @@ export interface MockState {
 /** A computer where Orchestrator was just installed: no account and nothing in it. */
 export const emptyState = (): MockState => ({
   workspace: '', currentUserId: '', people: [], docs: [], removedDocs: [], agents: [], drafts: new Map(), reviews: new Map(), testResults: new Map(), updates: [],
-  sessions: [], removedSessions: [], worktrees: [], automations: [], schedulerOn: true, activity: [], access: [], system: null,
-  settings: { models: [], storage: { recycleSize: '', recycleFiles: 0, undoDays: 30 }, suggestions: false, documents: { saveFromChat: true, keepRemovedDays: 30 } },
+  sessions: [], removedSessions: [], worktrees: [], automations: [], schedulerOn: true, skills: [], work: [], programs: { policy: 'ask', list: [], rev: 1 }, logs: [], activity: [], access: [], system: null,
+  settings: { models: [], storage: { recycleSize: '', recycleFiles: 0, undoDays: 30 }, suggestions: false, documents: { saveFromChat: true, keepRemovedDays: 30 }, rev: 1 },
 });
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -81,6 +114,15 @@ export function fingerprintOf(text: string): string {
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
     return ((h ^ (h >>> 16)) & 0xffff).toString(16).padStart(4, '0');
   }).join(' ');
+}
+
+const REMOVED = '[removed]';
+/** Takes passwords, and any text from a file, out of a technical log line. */
+export function redact(text: string, db: Pick<MockState, 'docs' | 'password'>): string {
+  const contents = db.docs.flatMap((d) => d.pages.flatMap((p) => p.lines)).filter((line) => line.length > 7);
+  return [...contents, ...(db.password ? [db.password] : [])]
+    .reduce((clean, secret) => clean.replaceAll(secret, REMOVED), text)
+    .replace(/\b(password|passphrase|text|content)\s*[=:]\s*("[^"]*"|\S+)/gi, `$1=${REMOVED}`);
 }
 
 export function advancedFor(name: string, folders: string[]): AdvancedInfo {
