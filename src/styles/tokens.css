@@ -1,0 +1,13 @@
+/* Design tokens. The root element carries class="orc" and data-theme="light" or "dark". */
+.orc{
+--bg:#F7F7F5;--surface:#FFFFFF;--sunken:#F0F0EC;--border:#E2E1DB;--field:#8B8980;
+--text:#24231F;--muted:#5E5C55;
+--accent:#0B5A6B;--accent-hover:#084654;--accent-soft:#E3EFF1;--on-accent:#FFFFFF;
+--green:#1F6B37;--green-soft:#E4F1E7;--amber:#7D4E00;--amber-soft:#FAEFD8;--red:#A12A20;--red-soft:#FAE8E5;
+--scrim:rgba(36,35,31,.42);--float:0 8px 28px rgba(36,35,31,.12);--paper:#FFFFFF;--paper-ink:#33322D}
+.orc[data-theme="dark"]{
+--bg:#1F1D1A;--surface:#292723;--sunken:#33302B;--border:#403C36;--field:#8E8A80;
+--text:#F0EEE8;--muted:#B9B5AB;
+--accent:#86C9D6;--accent-hover:#A3D8E2;--accent-soft:#233C42;--on-accent:#0D2A31;
+--green:#93CFA1;--green-soft:#26382A;--amber:#E8C072;--amber-soft:#3E321B;--red:#F2A79D;--red-soft:#472823;
+--scrim:rgba(12,11,10,.6);--float:0 8px 28px rgba(0,0,0,.4);--paper:#EFEDE6;--paper-ink:#33322D}

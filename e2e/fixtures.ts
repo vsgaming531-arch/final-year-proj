@@ -1,0 +1,64 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test as base, type Page } from '@playwright/test';
+
+/** Every test also fails on a console error or a request that leaves this computer. */
+export const test = base.extend<{ quiet: void }>({
+  quiet: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`console: ${m.text()}`));
+      page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
+      page.on('request', (r) => {
+        const { protocol, hostname } = new URL(r.url());
+        if (protocol !== 'data:' && hostname !== 'localhost') problems.push(`request: ${r.url()}`);
+      });
+      await use();
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+export { expect };
+
+export const PASSWORD = 'pump-house-2026';
+
+export async function openState(page: Page, name: string, theme?: 'Light' | 'Dark') {
+  await page.goto('/dev');
+  if (theme) await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await settled(page, name);
+}
+/** Waits until the screen has finished loading, unless the state is one that never does. */
+export async function settled(page: Page, name = '') {
+  await expect(page.locator('h1')).toHaveCount(1);
+  if (name.endsWith('loading')) return page.waitForTimeout(1000);
+  await expect(page.getByRole('status').filter({ hasText: /^(Opening|Checking|Looking)/ })).toHaveCount(0);
+  if (name.startsWith('Chat') && !/working|empty/.test(name)) await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+  // The signed-in person arrives separately and decides what is shown.
+  if (!name.startsWith('First run')) await expect(page.locator('.who .avatar')).toBeVisible();
+}
+export async function signInAs(page: Page, role: string) {
+  // Stay in the same page: a refresh would reset the mock.
+  await page.evaluate(() => { history.pushState({}, '', '/dev'); dispatchEvent(new PopStateEvent('popstate', { state: {} })); });
+  await page.getByRole('button', { name: role, exact: true }).click();
+  await page.getByRole('button', { name: 'Go to Home' }).click();
+  await settled(page);
+}
+
+/** Waits for fades and slides, so colours and positions are the final ones. */
+export const still = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+
+const FORBIDDEN = /\b(hash|branch|manifest|tier|model id|llm|prompt|orchestration|sha256)\b/i;
+export async function check(page: Page, where: string) {
+  await still(page);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')}`), where).toEqual([]);
+  expect.soft((await page.locator('body').innerText()).match(FORBIDDEN)?.[0], `${where}: technical word`).toBeUndefined();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect.soft(overflow, `${where}: sideways scroll`).toBeLessThanOrEqual(0);
+  const small = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('button,a[href],select,input:not([type=checkbox]):not([type=radio]):not([type=file]),label.check')]
+      .filter((e) => e.offsetParent && !e.matches('.src,.skip') && e.getBoundingClientRect().height < 43.9)
+      .map((e) => `${e.tagName} ${e.textContent?.slice(0, 30)} ${e.getBoundingClientRect().height}`));
+  expect.soft(small, `${where}: small targets`).toEqual([]);
+}

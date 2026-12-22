@@ -1,0 +1,63 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Route, Routes } from 'react-router';
+import { Agents } from './screens/agents/Agents';
+import { Chat } from './screens/chat/Chat';
+import { CreateAgent } from './screens/create-agent/CreateAgent';
+import { Documents } from './screens/documents/Documents';
+import { Home } from './screens/home/Home';
+import { Privacy } from './screens/privacy/Privacy';
+import { ReviewAgent } from './screens/review/ReviewAgent';
+import { Settings } from './screens/settings/Settings';
+import { Welcome } from './screens/welcome/Welcome';
+import { usePreferences } from './state/ui';
+import { LinkButton } from './ui/basics';
+import { Page, Shell } from './ui/Shell';
+
+// Left out of the packaged app: the condition is replaced with `false` in a build.
+const Dev = import.meta.env.DEV ? lazy(() => import('./screens/dev/Dev')) : null;
+
+function useTheme() {
+  const { theme, reduceMotion } = usePreferences();
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setSystemDark(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
+    document.documentElement.classList.toggle('calm', reduceMotion);
+  }, [theme, systemDark, reduceMotion]);
+}
+
+function NotFound() {
+  return (
+    <Page title="Screen not found">
+      <h1>This screen doesn’t exist</h1>
+      <p>Nothing was lost. Go back to Home and carry on from there.</p>
+      <LinkButton kind="primary" className="start" to="/">Go to Home</LinkButton>
+    </Page>
+  );
+}
+
+export function App() {
+  useTheme();
+  return (
+    <Routes>
+      <Route path="/welcome" element={<Welcome />} />
+      {Dev && <Route path="/dev" element={<Suspense><Dev /></Suspense>} />}
+      <Route element={<Shell />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/chat" element={<Chat />} />
+        <Route path="/documents" element={<Documents />} />
+        <Route path="/agents" element={<Agents />} />
+        <Route path="/agents/new" element={<CreateAgent />} />
+        <Route path="/agents/:id/review" element={<ReviewAgent />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}
