@@ -1,13 +1,14 @@
-import { Check, CircleX, FileUp, Lock, RotateCw } from 'lucide-react';
+import { Check, CircleX, FileUp, Lock, Plus, RotateCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { refreshAll, useAction, useApi, useQuery, useSession } from '../../api/hooks';
 import { messageOf } from '../../api/OrchestratorApi';
 import type { AccessRule, Draft, FolderAccess, Permission, TestResult } from '../../domain/types';
-import { canApprove, firstName, permissionIn, PERMISSION_WORDS, PERMISSIONS } from '../../domain/words';
+import { canAdminister, canApprove, firstName, permissionIn, PERMISSION_WORDS, PERMISSIONS, plural } from '../../domain/words';
 import { ActionError, AdvancedPanel, Badge, Banner, Button, Checkbox, LinkButton, LoadError, Loading, NoLine, Note, SelectField, Stepper, Switch, TextArea, TextField, YesLine } from '../../ui/basics';
 import { FileButton } from '../../ui/files';
 import { Page } from '../../ui/Shell';
+import { AddAccess } from '../settings/AccessRows';
 
 const STEPS = ['Describe', 'Review the draft', 'Test', 'Send for approval'];
 const EXAMPLES = [
@@ -83,6 +84,8 @@ function Footer({ note, children }: { note: string; children: React.ReactNode })
 function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft) => void }) {
   const api = useApi();
   const rules = useQuery((a) => a.access());
+  const session = useSession().data;
+  const [adding, setAdding] = useState(false);
   const [description, setDescription] = useState(draft?.description ?? '');
   const [access, setAccess] = useState<FolderAccess[]>(draft?.access ?? []);
   const [busy, setBusy] = useState(false);
@@ -107,7 +110,7 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
     });
   return (
     <div className="stack g24" style={{ maxWidth: 760 }}>
-      <TextArea label={<span style={{ fontSize: 20, fontWeight: 600 }}>What should this agent do?</span>} help="Say what goes in, what should come out, and anything it must never do." value={description} onChange={(e) => setDescription(e.target.value)} style={{ height: 148, fontSize: 16, padding: '14px 16px' }} placeholder="For example: read the shift log at the end of each shift and write a one-page handover note." />
+      <TextArea label={<span style={{ fontSize: 20, fontWeight: 600 }}>What should this agent do?</span>} help="Say what goes in, what should come out, and anything it must never do." value={description} onChange={(e) => setDescription(e.target.value)} style={{ height: 148, fontSize: 16, padding: '14px 16px' }} placeholder="For example: read a report and write a one-page note, with open problems first." />
       <section className="stack g8">
         <h2 style={{ fontSize: 16 }}>Examples you can start from</h2>
         <ul className="card list">
@@ -117,14 +120,20 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
       <section className="stack g8">
         <h2 style={{ fontSize: 16 }}>Which folders does it need?</h2>
         <p className="muted">It can only open the folders you tick. No agent can go online, whatever you tick here.</p>
-        {rules.error ? <LoadError title="The folders couldn’t be opened" error={rules.error} retry={rules.retry} /> : !folders ? <Loading text="Opening the folders..." /> : (
+        {rules.error ? <LoadError title="The folders couldn’t be opened" error={rules.error} retry={rules.retry} /> : !folders ? <Loading text="Opening the folders..." />
+          : folders.length === 0 ? (
+          <div className="card cluster" style={{ padding: 16 }}>
+            <p className="grow" style={{ minWidth: 260 }}>No folders yet. Without one, the agent only sees files you give it.</p>
+            {session && canAdminister(session.role) ? <Button onClick={() => setAdding(true)}><Plus aria-hidden />Add a folder</Button> : <p className="muted">Ask an administrator to add one.</p>}
+          </div>
+        ) : (
           <ul className="card list">
             {folders.map((f) => {
               const can = access.find((a) => a.folder === f.folder)?.can;
               return (
                 <li key={f.id} style={{ padding: '6px 16px' }}>
                   <div className="cluster"><div className="grow"><Checkbox label={f.folder} checked={!!can} onChange={(on) => setCan(f.folder, on ? ['look'] : null)} /></div>
-                    {f.sensitivity === 'Confidential' && <Badge tone="warn">Confidential</Badge>}<span className="muted small">{f.files} files</span></div>
+                    {f.sensitivity === 'Confidential' && <Badge tone="warn">Confidential</Badge>}{f.files !== undefined && <span className="muted small">{plural(f.files, 'file')}</span>}</div>
                   {can && (
                     <fieldset className="perms">
                       <legend className="sr">What it may do in {f.folder}</legend>
@@ -139,6 +148,7 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
             })}
           </ul>
         )}
+        {adding && <AddAccess kind="folder" onClose={() => setAdding(false)} />}
       </section>
       <section className="card cluster" style={{ padding: 20 }}>
         <div className="grow" style={{ minWidth: 260 }}><h2 style={{ fontSize: 16 }}>Import a skill file</h2><p className="muted">An imported skill starts as a draft. It must pass the tests and be approved like any other agent.</p></div>
@@ -222,7 +232,7 @@ function TestDraft({ draft, passed, onPassed, onBack, onNext }: { draft: Draft; 
   const docs = useQuery((a) => a.listDocuments());
   const samples = docs.data?.filter((d) => d.status === 'ready' || d.status === 'attention') ?? [];
   const [picked, setPicked] = useState('');
-  const sample = picked || (samples.find((d) => /shift/i.test(draft.name) && d.id === 'shift-log') ?? samples[0])?.id || '';
+  const sample = picked || (samples.find((d) => d.status === 'ready') ?? samples[0])?.id || '';
   const [results, setResults] = useState<TestResult[]>([]);
   const [running, setRunning] = useState('');
   const [error, setError] = useState('');
@@ -247,7 +257,7 @@ function TestDraft({ draft, passed, onPassed, onBack, onNext }: { draft: Draft; 
     <div className="stack g24" style={{ maxWidth: 760 }}>
       <p>Try the draft on one of your documents. It works on a copy, so nothing is changed.</p>
       <div className="cluster" style={{ alignItems: 'flex-end' }}>
-        <div className="grow" style={{ minWidth: 260 }}><SelectField label="Sample document" value={sample} disabled={!!running} onChange={setPicked} options={samples.map((d) => ({ value: d.id, label: d.name }))} /></div>
+        <div className="grow" style={{ minWidth: 260 }}><SelectField label="Sample document" value={sample} disabled={!!running} onChange={setPicked} options={samples.length ? samples.map((d) => ({ value: d.id, label: d.name })) : [{ value: '', label: 'No documents yet' }]} /></div>
         <Button kind={passed ? 'default' : 'primary'} disabled={!!running} onClick={run}>{results.length ? <><RotateCw aria-hidden />Test again</> : 'Run the test'}</Button>
       </div>
       {error && <Banner tone="bad" title="The test couldn’t finish"><p>{error}</p></Banner>}
@@ -309,7 +319,7 @@ function Send({ draft, onBack, onSent }: { draft: Draft; onBack: () => void; onS
 function Sent({ to }: { to: string }) {
   return (
     <Banner tone="ok" title={`Sent to ${to}.`} actions={<><LinkButton kind="primary" to="/agents">Go to Agents</LinkButton><LinkButton to="/">Go to Home</LinkButton></>}>
-      <p>You’ll see it on Home when it is decided.</p>
+      <p>You’ll see it in Agents when it is decided.</p>
     </Banner>
   );
 }

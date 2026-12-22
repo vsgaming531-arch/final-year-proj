@@ -1,23 +1,22 @@
 import { Play, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { refreshAll, useAction, useApi, useSession } from '../../api/hooks';
-import type { Agent, Schedule } from '../../domain/types';
-import { canApprove, formatDay, formatSchedule, formatWhen, PERMISSION_WORDS } from '../../domain/words';
+import { refreshAll, useApi, useQuery, useSession } from '../../api/hooks';
+import type { Agent } from '../../domain/types';
+import { formatSchedule } from '../../domain/schedule';
+import { canApprove, canRunAlone, formatDay, formatWhen, listPermissions } from '../../domain/words';
 import { startRun } from '../../state/chat';
 import { showToast } from '../../state/ui';
-import { ActionError, Badge, Banner, Button, LinkButton, NoLine, SelectField, StatusBadge, TextField, YesLine } from '../../ui/basics';
-import { Confirm, Dialog, Drawer } from '../../ui/overlays';
+import { ActionError, Badge, Banner, Button, LinkButton, NoLine, StatusBadge, YesLine } from '../../ui/basics';
+import { Confirm, Drawer } from '../../ui/overlays';
 
 export function AgentDrawer({ agent: a, onClose }: { agent: Agent; onClose: () => void }) {
   const api = useApi();
   const navigate = useNavigate();
   const session = useSession().data;
   const [target, setTarget] = useState<number | null>(null);
-  const [scheduling, setScheduling] = useState(false);
   const mine = session?.user.id === a.owner.id;
   const has = (p: string) => a.access.some((f) => (f.can as string[]).includes(p));
-  const canSchedule = !has('run') && !has('system');
   const approver = !!session && canApprove(session.role) && !mine;
 
   const goBack = async (version: number) => {
@@ -40,23 +39,14 @@ export function AgentDrawer({ agent: a, onClose }: { agent: Agent; onClose: () =
       <section>
         <h3>What it can access</h3>
         <ul className="stack g8" style={{ marginTop: 8 }}>
-          {a.access.map((f) => <YesLine key={f.folder}><b>{f.folder}</b><span className="block">{f.can.map((p) => PERMISSION_WORDS[p]).join(', ')}</span></YesLine>)}
+          {a.access.map((f) => <YesLine key={f.folder}><b>{f.folder}</b><span className="block">{listPermissions(f.can)}</span></YesLine>)}
           {a.access.length === 0 && <li className="muted">No folders.</li>}
           {!has('change') && <NoLine>Can’t change files</NoLine>}
           <NoLine>Can’t go online</NoLine>
         </ul>
       </section>
       <section><h3>Approved by</h3><p style={{ marginTop: 4 }}>{a.approval ? `${a.approval.by}. ${formatWhen(a.approval.at)}` : 'Not approved yet'}</p></section>
-      {a.version > 0 && (
-        <section>
-          <h3>Runs automatically</h3>
-          <div className="cluster" style={{ justifyContent: 'space-between' }}>
-            <p>{formatSchedule(a.schedule)}</p>
-            {canSchedule && <button type="button" className="link-btn" aria-label="Edit when it runs" onClick={() => setScheduling(true)}>Edit</button>}
-          </div>
-          {!canSchedule && <p className="muted small">Only agents that look at or change files can run automatically. This one can {has('run') ? 'run programs' : 'change system settings'}, so someone has to start it.</p>}
-        </section>
-      )}
+      {a.version > 0 && <RunsAlone agent={a} />}
       {a.suggestion && <Suggestion agent={a} />}
       <section>
         <h3>Version history</h3>
@@ -81,29 +71,30 @@ export function AgentDrawer({ agent: a, onClose }: { agent: Agent; onClose: () =
       {target !== null && (
         <Confirm title={target < a.version ? `Go back to version ${target} of ${a.name}?` : `Use version ${target} of ${a.name}?`} keep={`Keep version ${a.version}`} act={target < a.version ? `Go back to version ${target}` : `Use version ${target}`} onClose={() => setTarget(null)} onConfirm={() => goBack(target)}>
           <p>Version {a.version} stops running.</p>
-          <p style={{ marginTop: 8 }}>Everyone in Pump House Maintenance will use version {target} straight away. Version {a.version} stays in the history, so you can switch back.</p>
+          <p style={{ marginTop: 8 }}>Everyone in {session?.workspace} will use version {target} straight away. Version {a.version} stays in the history, so you can switch back.</p>
         </Confirm>
       )}
-      {scheduling && <ScheduleDialog agent={a} onClose={() => setScheduling(false)} />}
     </Drawer>
   );
 }
 
-function ScheduleDialog({ agent, onClose }: { agent: Agent; onClose: () => void }) {
-  const [days, setDays] = useState<'never' | Schedule['days']>(agent.schedule?.days ?? 'never');
-  const [time, setTime] = useState(agent.schedule?.time ?? '07:30');
-  const save = useAction((api) => api.setSchedule(agent.id, days === 'never' ? null : { days, time }));
-  const submit = async () => {
-    if (!(await save.go())) return;
-    showToast(days === 'never' ? `${agent.name} no longer runs automatically.` : `${agent.name} runs every ${days} at ${time}.`);
-    onClose();
-  };
+/** Schedules are made in Automations; this shows the ones that use the agent. */
+function RunsAlone({ agent }: { agent: Agent }) {
+  const automations = useQuery((api) => api.listAutomations());
+  const mine = automations.data?.filter((x) => x.agentId === agent.id) ?? [];
   return (
-    <Dialog title={`When should ${agent.name} run?`} onClose={onClose} onSubmit={submit} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" busy={save.busy} disabled={days !== 'never' && !time}>Save the times</Button></>}>
-      <SelectField label="Runs automatically" value={days} onChange={(v) => setDays(v as typeof days)} options={[{ value: 'never', label: 'Not scheduled' }, { value: 'weekday', label: 'Every weekday' }, { value: 'day', label: 'Every day' }]} />
-      {days !== 'never' && <TextField label="Time" type="time" value={time} onChange={(e) => setTime(e.target.value)} help="This computer has to be on at that time." />}
-      <ActionError error={save.error} />
-    </Dialog>
+    <section>
+      <h3>Runs automatically</h3>
+      {!canRunAlone(agent.access) ? <p className="muted" style={{ marginTop: 4 }}>Only agents that look at or change files can run on their own. Someone has to start this one.</p> : (
+        <>
+          <ul style={{ marginTop: 4 }}>
+            {mine.map((x) => <li key={x.id}>{x.name}. <span className="muted">{x.state === 'on' ? formatSchedule(x.when) : 'Paused'}</span></li>)}
+            {automations.data && mine.length === 0 && <li className="muted">{agent.autoRuns === 'approved' ? 'No automation uses it yet.' : agent.autoRuns === 'waiting' ? 'Waiting for approval to run on its own.' : 'It isn’t approved to run on its own yet.'}</li>}
+          </ul>
+          <LinkButton kind="quiet" to="/automations" style={{ marginLeft: -12 }}>Go to Automations</LinkButton>
+        </>
+      )}
+    </section>
   );
 }
 

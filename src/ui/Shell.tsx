@@ -1,34 +1,35 @@
-import { Bot, FileText, House, Lock, MessageSquareText, Octagon, Search, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { Bot, CalendarClock, FileText, House, MessageSquareText, MessagesSquare, Octagon, ScrollText, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { SessionProvider, useApi, useSession } from '../api/hooks';
 import { ApiError } from '../api/OrchestratorApi';
-import { markAllStopped, useAnyRunning } from '../state/chat';
-import { showToast, usePalette } from '../state/ui';
+import { useAutomationsRunning } from '../state/automations';
+import { markChatStopped, useChatRunning } from '../state/chat';
+import { showToast } from '../state/ui';
 import { Button } from './basics';
-import { CommandPalette } from './CommandPalette';
 import { Confirm, Toasts } from './overlays';
 
-export const WORKSPACE = 'Pump House Maintenance';
 const NAV = [
   { to: '/', name: 'Home', icon: House },
   { to: '/chat', name: 'Chat', icon: MessageSquareText },
   { to: '/documents', name: 'Documents', icon: FileText },
   { to: '/agents', name: 'Agents', icon: Bot },
-  { to: '/privacy', name: 'Privacy', icon: ShieldCheck },
+  { to: '/automations', name: 'Automations', icon: CalendarClock },
+  { to: '/sessions', name: 'Sessions', icon: MessagesSquare },
+  { to: '/audit', name: 'Audit log', icon: ScrollText },
 ];
 
-export function StopAllButton() {
+function StopAllButton() {
   const api = useApi();
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <Button kind="danger" onClick={() => setAsking(true)}><Octagon aria-hidden />Stop all activity</Button>
+      <Button kind="danger" className="push" onClick={() => setAsking(true)}><Octagon aria-hidden />Stop all activity</Button>
       {asking && (
         <Confirm danger title="Stop all activity?" keep="Keep working" act="Stop all activity" onClose={() => setAsking(false)}
           onConfirm={async () => {
             await api.stopAll();
-            markAllStopped();
+            markChatStopped();
             showToast('Everything is stopped. Your files are safe.');
           }}>
           <p>Every agent working on this computer stops straight away. Work that isn’t finished is not saved. Your files stay as they are.</p>
@@ -62,13 +63,13 @@ function Sidebar() {
 }
 
 function TopBar() {
-  const running = useAnyRunning();
+  const chat = useChatRunning();
+  const automations = useAutomationsRunning();
+  const workspace = useSession().data?.workspace;
   return (
     <header className="top">
-      <p style={{ fontWeight: 600 }}>{WORKSPACE}</p>
-      <Button className="find" onClick={() => usePalette.setState({ open: true })}><Search aria-hidden />Find anything <span className="kbd">Ctrl K</span></Button>
-      <Link to="/privacy" className="badge ok chip"><Lock aria-hidden />Offline - private</Link>
-      {running && <StopAllButton />}
+      <p className="cut" style={{ fontWeight: 600 }}>{workspace}</p>
+      {(chat || automations) && <StopAllButton />}
     </header>
   );
 }
@@ -91,19 +92,10 @@ export function Shell() {
 }
 function Frame() {
   const session = useSession();
-  const paletteOpen = usePalette((s) => s.open);
   useFocusOnNavigate();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        usePalette.setState({ open: true });
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
   if (session.error instanceof ApiError && session.error.code === 'no-account') return <Navigate to="/welcome" replace />;
+  // Until it is known whether there is an account, nothing of the app is shown.
+  if (!session.data && !session.error) return <p className="sr" role="status">Opening Orchestrator...</p>;
   return (
     <>
       <a className="btn skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to the main content</a>
@@ -114,7 +106,6 @@ function Frame() {
           <Outlet />
         </div>
       </div>
-      {paletteOpen && <CommandPalette onClose={() => usePalette.setState({ open: false })} />}
       <Toasts />
     </>
   );

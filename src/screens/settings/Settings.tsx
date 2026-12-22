@@ -9,6 +9,7 @@ import { ActionError, Badge, Button, LoadError, Loading, Segmented, SelectField,
 import { FileButton } from '../../ui/files';
 import { Confirm, Dialog } from '../../ui/overlays';
 import { Page } from '../../ui/Shell';
+import { AccessRows } from './AccessRows';
 
 function Section({ id, title, text, action, children }: { id: string; title: string; text: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -31,7 +32,7 @@ export function Settings() {
   const admin = !!session && canAdminister(session.role);
   const s = settings.data;
 
-  // Search results open a section by name.
+  // Other screens open a section by name.
   const show = params.get('show');
   useEffect(() => {
     if (!s || !show) return;
@@ -51,10 +52,11 @@ export function Settings() {
       {!s ? (settings.error ? <LoadError title="Settings couldn’t be opened" error={settings.error} retry={settings.retry} /> : <Loading text="Opening settings..." />) : (
         <>
           <Section id="models" title="Models" text="A model is the part that reads and writes for you. All of them run on this computer."
-            action={<FileButton onFiles={([f]) => void apply({ kind: 'addModel', fileName: f!.name }, `${f!.name} is added.`)}><Upload aria-hidden />Add from a file</FileButton>}>
+            action={<FileButton onFiles={([f]) => void apply({ kind: 'addModel', fileName: f!.name, sizeMB: f!.size / 1_000_000 }, `${f!.name} is added.`)}><Upload aria-hidden />Add from a file</FileButton>}>
+            {s.models.length === 0 && <p className="row muted" style={{ minHeight: 64 }}>No models yet. Add one from a file.</p>}
             {s.models.map((m) => (
               <div className="row" key={m.id} style={{ minHeight: 64 }}>
-                <span className="grow"><span className="strong block">{m.name}</span><span className="muted small block">{m.use}</span>{advanced && <span className="mono muted">{m.technicalName}</span>}</span>
+                <span className="grow"><span className="strong block">{m.name}</span><span className="muted small block">{m.use}</span>{advanced && m.technicalName && <span className="mono muted">{m.technicalName}</span>}</span>
                 <span className="muted">{m.size}</span><Badge tone="ok">Ready</Badge>
               </div>
             ))}
@@ -70,13 +72,24 @@ export function Settings() {
               </div>
             ))}
           </Section>
+          <Section id="folder-access" title="Folder access" text={admin ? 'Agents can only open these folders and use these apps, and only in the ways ticked here.' : 'Agents can only open these folders and use these apps. Only administrators can change this.'}>
+            <AccessRows editable={admin} />
+          </Section>
+          <Section id="documents" title="Documents" text="Documents are kept on this computer, so you can ask about them later.">
+            <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Save files from Chat</span><span className="muted small">Files you attach in Chat are kept in Documents</span></span>
+              <Switch hideLabel label="Save files from Chat" on={s.documents.saveFromChat} disabled={change.busy} onChange={(on) => void apply({ kind: 'saveFromChat', on }, on ? 'Files from Chat are saved to Documents.' : 'Files from Chat are no longer saved.')} /></div>
+            <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Keep removed documents</span><span className="muted small">You can put them back until then</span></span>
+              {admin
+                ? <select className="field" style={{ width: 190 }} aria-label="Keep removed documents" value={s.documents.keepRemovedDays} disabled={change.busy} onChange={(e) => void apply({ kind: 'keepRemoved', days: Number(e.target.value) }, `Removed documents are kept for ${e.target.value} days.`)}>{[7, 30, 90].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
+                : <span>{s.documents.keepRemovedDays} days</span>}</div>
+          </Section>
           <Section id="appearance" title="Appearance" text="Changes apply straight away.">
             <div className="row" style={{ minHeight: 68 }}><span className="grow strong">Theme</span>
               <Segmented<ThemeChoice> label="Theme" value={theme} onChange={setTheme} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div>
             <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Reduce motion</span><span className="muted small">Turns off fades and slides</span></span><Switch hideLabel label="Reduce motion" on={reduceMotion} onChange={setReduceMotion} /></div>
           </Section>
           <Section id="storage" title="Storage" text="Files that agents remove go to the recycle folder first.">
-            <div className="row" style={{ minHeight: 64 }}><span className="grow"><span className="strong block">Recycle folder</span><span className="muted small">{s.storage.recycleSize}, {plural(s.storage.recycleFiles, 'file')}</span></span>
+            <div className="row" style={{ minHeight: 64 }}><span className="grow"><span className="strong block">Recycle folder</span><span className="muted small">{s.storage.recycleFiles === 0 ? 'Empty' : `${s.storage.recycleSize}, ${plural(s.storage.recycleFiles, 'file')}`}</span></span>
               {admin ? <Button disabled={s.storage.recycleFiles === 0} onClick={() => setEmptying(true)}><Trash2 aria-hidden />Empty now</Button> : <span className="muted small">Only administrators can empty it</span>}</div>
             <div className="row" style={{ minHeight: 64 }}><span className="grow strong">Undo history</span><span>Kept for {s.storage.undoDays} days</span></div>
             <div className="row" style={{ minHeight: 64 }}><span className="grow strong">Temporary files</span><span>Cleared when you exit</span></div>
@@ -88,7 +101,7 @@ export function Settings() {
           {emptying && (
             <Confirm danger title="Empty the recycle folder?" keep="Keep the files" act={`Delete ${plural(s.storage.recycleFiles, 'file')} for good`} onClose={() => setEmptying(false)}
               onConfirm={() => apply({ kind: 'emptyRecycle' }, 'The recycle folder is empty.')}>
-              <p>{plural(s.storage.recycleFiles, 'file')} ({s.storage.recycleSize}) will be deleted for everyone in Pump House Maintenance. This can’t be undone.</p>
+              <p>{plural(s.storage.recycleFiles, 'file')} ({s.storage.recycleSize}) will be deleted for everyone in {session?.workspace}. This can’t be undone.</p>
             </Confirm>
           )}
         </>

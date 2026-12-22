@@ -38,7 +38,7 @@ function NoAgents() {
     <>
       <div className="card stack g16" style={{ padding: 40, alignItems: 'flex-start' }}>
         <Bot aria-hidden className="accent-ink" style={{ width: 32, height: 32 }} />
-        <div><h2>No agents yet</h2><p className="muted" style={{ marginTop: 4, maxWidth: 560 }}>Think of a task you do every week, such as turning a shift log into a handover note. Describe it in a sentence or two and Orchestrator drafts the agent for you to check.</p></div>
+        <div><h2>No agents yet</h2><p className="muted" style={{ marginTop: 4, maxWidth: 560 }}>Think of a task you do every week, such as turning a long report into a one-page note. Describe it in a sentence or two and Orchestrator drafts the agent for you to check.</p></div>
         <LinkButton kind="primary" to="/agents/new"><Plus aria-hidden />Create an agent</LinkButton>
       </div>
       <p className="muted">Agents your team has approved will also appear here.</p>

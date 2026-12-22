@@ -23,8 +23,11 @@ export interface Query<T> {
   retry: () => void;
 }
 
-/** Reads from the API. Keeps showing the last data while it refreshes. `key` identifies the arguments. */
-export function useQuery<T>(read: (api: OrchestratorApi) => Promise<T>, key = ''): Query<T> {
+/**
+ * Reads from the API. Keeps showing the last data while it refreshes. `key` identifies the arguments.
+ * With `every`, reads again that many milliseconds after each answer.
+ */
+export function useQuery<T>(read: (api: OrchestratorApi) => Promise<T>, key = '', every?: number): Query<T> {
   const api = useApi();
   const revision = useRevision((s) => s.n);
   const [attempt, setAttempt] = useState(0);
@@ -32,15 +35,24 @@ export function useQuery<T>(read: (api: OrchestratorApi) => Promise<T>, key = ''
 
   useEffect(() => {
     let current = true;
-    read(api).then(
-      (data) => current && setState({ key, data }),
-      (error: unknown) => current && setState({ key, error }),
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      read(api).then(
+        (data) => {
+          if (!current) return;
+          setState({ key, data });
+          if (every) timer = setTimeout(load, every);
+        },
+        (error: unknown) => current && setState({ key, error }),
+      );
+    };
+    load();
     return () => {
       current = false;
+      clearTimeout(timer);
     };
     // `read` is an inline function; `key` stands for everything it depends on.
-  }, [api, revision, attempt, key]);
+  }, [api, revision, attempt, key, every]);
 
   const retry = useCallback(() => {
     setState({ key });

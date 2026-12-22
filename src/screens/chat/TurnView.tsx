@@ -2,11 +2,13 @@ import { AlertTriangle, ArrowRight, Check, FileText, FolderCheck, RotateCw, Shie
 import { useState } from 'react';
 import { useAction, useApi } from '../../api/hooks';
 import type { OutputFile, PendingAction, RunInput, RunResult } from '../../domain/types';
-import { carryOn, setResult, startRun, stopTurn, type Turn } from '../../state/chat';
+import { carryOn, setKept, setResult, setScope, startRun, stopTurn, useChat, type Turn } from '../../state/chat';
+import { removeWithUndo } from '../../state/documents';
 import { showToast } from '../../state/ui';
 import { ActionError, Banner, Button, FinishedSteps, LinkButton, Paper, SourceChip, Switch, Timeline } from '../../ui/basics';
 import { FileButton } from '../../ui/files';
 import { Dialog, PasswordDialog } from '../../ui/overlays';
+import { ScopeChip } from './Scope';
 
 type EditRequest = (input: RunInput) => void;
 
@@ -17,8 +19,24 @@ export function TurnView({ turn, onEdit }: { turn: Turn; onEdit: EditRequest }) 
         <p><span className="sr">You asked: </span>{turn.input.text}</p>
         {turn.input.file && <SourceChip docId={turn.input.file.docId} name={turn.input.file.name} />}
       </div>
+      <KeptLine turn={turn} />
       <TurnBody turn={turn} onEdit={onEdit} />
     </>
+  );
+}
+
+/** Says that a file attached in Chat is kept in Documents, and offers not to. */
+function KeptLine({ turn }: { turn: Turn }) {
+  const file = turn.input.file;
+  const remove = useAction((api) => removeWithUndo(api, { id: file!.docId, name: file!.name }, (kept) => setKept(turn.key, kept)));
+  if (file?.saved === undefined) return null;
+  return (
+    <div style={{ alignSelf: 'flex-end', marginTop: -12, textAlign: 'right' }}>
+      {file.saved ? (
+        <p className="muted small">Saved to Documents so you can ask about it later. <button type="button" className="link-btn" disabled={remove.busy} onClick={() => remove.go()}>Don’t keep</button></p>
+      ) : <p className="muted small" style={{ lineHeight: '44px' }}>Not kept in Documents.</p>}
+      <ActionError error={remove.error} />
+    </div>
   );
 }
 
@@ -112,7 +130,7 @@ function Result({ turn, result }: { turn: Turn; result: RunResult }) {
         <pre className="mono command" style={{ margin: '8px 0 0', color: 'var(--text)' }}>{result.output}</pre>
       </Banner>
     );
-    case 'system': return <Banner tone="ok" title="The setting is changed"><p>{result.done}. This is in the history on Privacy.</p></Banner>;
+    case 'system': return <Banner tone="ok" title="The setting is changed"><p>{result.done}. This is in the audit log.</p></Banner>;
   }
 }
 
@@ -135,6 +153,7 @@ function MovedFiles({ turn, result }: { turn: Turn; result: Extract<RunResult, {
 
 function Answer({ turn, result }: { turn: Turn; result: Extract<RunResult, { kind: 'answer' }> }) {
   const [details, setDetails] = useState(false);
+  const next = useChat((s) => s.scope);
   return (
     <>
       {turn.steps.length > 0 && <FinishedSteps steps={turn.steps} />}
@@ -147,6 +166,7 @@ function Answer({ turn, result }: { turn: Turn; result: Extract<RunResult, { kin
             ))}
           </ol>
         )}
+        {result.findings.length > 0 && <div><ScopeChip used={turn.input} scope={next} onChange={setScope} /></div>}
       </div>
       {result.file && <OutputCard file={result.file} runId={turn.runId!} onSaved={() => setResult(turn.key, { ...result, file: { ...result.file!, saved: true } })} />}
       <div>
@@ -216,7 +236,7 @@ function Blocked({ turn }: { turn: Turn }) {
           {block.canSaveNote && (saved
             ? <span className="badge ok" role="status"><Check aria-hidden />Saved in Documents</span>
             : <Button kind="primary" busy={save.busy} onClick={async () => setSaved(await save.go())}>Save the note</Button>)}
-          <LinkButton to="/privacy?tab=access">See the rule</LinkButton>
+          <LinkButton to="/settings?show=folder-access">See the rule</LinkButton>
         </>
       }><p>{block.text}</p><ActionError error={save.error} /></Banner>
       {block.contact && <p className="muted">If you need this done, ask {block.contact.name}, your {block.contact.role}.</p>}

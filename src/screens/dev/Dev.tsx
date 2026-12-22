@@ -4,7 +4,11 @@ import { mockControl, api } from '../../api';
 import type { MockControls } from '../../api/mock/createMockApi';
 import { refreshAll } from '../../api/hooks';
 import { ROLES, type Role } from '../../domain/types';
+import type { MockDoc, MockState } from '../../api/mock/state';
+import { sampleState } from '../../fixtures/sampleData';
+import { resetAutomationRuns } from '../../state/automations';
 import { resetChat, startRun } from '../../state/chat';
+import { resetReading } from '../../state/documents';
 import { hideToast, usePreferences, useToasts, type ThemeChoice } from '../../state/ui';
 import { Button, Segmented } from '../../ui/basics';
 import { KitchenSink } from './KitchenSink';
@@ -16,16 +20,25 @@ const run = (nextRun: MockControls['nextRun'], text: string, file?: typeof REPOR
   mockControl.set({ nextRun });
   void startRun(api, { text, file }, 'new');
 };
-interface Scenario { name: string; to: string; set?: Partial<MockControls>; role?: Role; before?: () => void }
+interface Scenario { name: string; to: string; set?: Partial<MockControls>; role?: Role; before?: () => void; fresh?: boolean }
 
-const lists = (screen: string, to: string, key: 'recent' | 'documents' | 'agents' | 'privacy' | 'settings', empty = true): Scenario[] =>
+/** Puts one more document at the top of the list, as if it had just been added. */
+const withDocument = (change: Partial<MockDoc>) => () => mockControl.arrange((db) => {
+  db.docs.unshift({ id: 'new', name: 'Inspection-report-16.pdf', pageCount: 96, sizeMB: 7.4, addedAt: new Date().toISOString(), source: 'upload', status: 'ready', heading: 'Inspection report 16', pages: [], ...change });
+});
+const arrange = (change: (db: MockState) => void) => () => mockControl.arrange(change);
+
+const lists = (screen: string, to: string, key: 'system' | 'dashboard' | 'documents' | 'agents' | 'automations' | 'sessions' | 'worktrees' | 'audit' | 'settings', empty = true): Scenario[] =>
   ([...(empty ? ['empty' as const] : []), 'loading' as const, 'error' as const]).map((state) => ({ name: `${screen}: ${state}`, to, set: { [key]: state } }));
 
 export const SCENARIOS: Scenario[] = [
-  { name: 'First run: new computer', to: '/', set: { newComputer: true } },
+  { name: 'First run: new computer', to: '/', fresh: true },
   { name: 'Home: normal', to: '/' },
   { name: 'Home: approver', to: '/', role: 'Supervisor' },
-  ...lists('Home', '/', 'recent'),
+  { name: 'Home: empty dashboard', to: '/', set: { dashboard: 'empty' } },
+  { name: 'Home: system error', to: '/', set: { system: 'error' } },
+  { name: 'Home: dashboard error', to: '/', set: { dashboard: 'error' } },
+  { name: 'Home: loading', to: '/', set: { system: 'loading', dashboard: 'loading' } },
   { name: 'Chat: empty', to: '/chat' },
   { name: 'Chat: working', to: '/chat', before: () => run('working', SUMMARISE, REPORT) },
   { name: 'Chat: answer ready', to: '/chat', before: () => run('answer', SUMMARISE, REPORT) },
@@ -38,6 +51,11 @@ export const SCENARIOS: Scenario[] = [
   ...lists('Documents', '/documents', 'documents'),
   { name: 'Documents: locked file', to: '/documents?file=boiler' },
   { name: 'Documents: needs attention', to: '/documents?file=invoice' },
+  { name: 'Documents: queued', to: '/documents?file=new', before: withDocument({ status: 'queued' }) },
+  { name: 'Documents: reading', to: '/documents?file=new', before: withDocument({ status: 'reading', pagesRead: 38 }) },
+  { name: 'Documents: indexing', to: '/documents?file=new', before: withDocument({ status: 'indexing', indexed: 0.6 }) },
+  { name: 'Documents: duplicate', to: '/documents?file=new', before: withDocument({ name: 'Inspection-report-14.pdf', status: 'duplicate', duplicateOf: 'report-14' }) },
+  { name: 'Documents: saved from chat', to: '/documents?file=new', before: withDocument({ source: 'chat' }) },
   { name: 'Agents: normal', to: '/agents' },
   ...lists('Agents', '/agents', 'agents'),
   { name: 'Agents: updates waiting', to: '/agents', role: 'Supervisor' },
@@ -50,24 +68,36 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Review: high risk', to: '/agents/drawing-archiver/review', role: 'Administrator' },
   { name: 'Review: failed security test', to: '/agents/log-cleaner/review', role: 'Supervisor' },
   { name: 'Review: your own agent', to: '/agents/spare-parts-lister/review', role: 'Supervisor' },
-  { name: 'Privacy: normal', to: '/privacy' },
-  { name: 'Privacy: tampered', to: '/privacy', set: { tampered: true } },
-  ...lists('Privacy', '/privacy', 'privacy', false),
-  { name: 'Privacy: access, administrator', to: '/privacy?tab=access', role: 'Administrator' },
-  { name: 'Privacy: access, read only', to: '/privacy?tab=access' },
+  { name: 'Automations: normal', to: '/automations' },
+  { name: 'Automations: failing', to: '/automations?open=invoice-check' },
+  { name: 'Automations: scheduler off', to: '/automations', before: arrange((db) => { db.schedulerOn = false; }) },
+  ...lists('Automations', '/automations', 'automations'),
+  { name: 'Sessions: normal', to: '/sessions' },
+  { name: 'Sessions: every kind', to: '/sessions?background=1&completed=1' },
+  { name: 'Sessions: hidden completed', to: '/sessions', before: arrange((db) => { db.sessions = db.sessions.filter((s) => s.status === 'Done' && !s.background); }) },
+  ...lists('Sessions', '/sessions', 'sessions'),
+  { name: 'Worktrees: with changes', to: '/sessions?tab=worktrees' },
+  { name: 'Worktrees: changes opened', to: '/sessions?tab=worktrees&review=name-by-pump' },
+  { name: 'Worktrees: waiting for approval', to: '/sessions?tab=worktrees', role: 'Supervisor', before: arrange((db) => { db.worktrees[0]!.sentForApproval = true; }) },
+  ...lists('Worktrees', '/sessions?tab=worktrees', 'worktrees'),
+  { name: 'Audit log: normal', to: '/audit' },
+  { name: 'Audit log: tampered', to: '/audit', set: { tampered: true } },
+  ...lists('Audit log', '/audit', 'audit'),
   { name: 'Settings: normal', to: '/settings' },
   { name: 'Settings: administrator', to: '/settings', role: 'Administrator' },
   ...lists('Settings', '/settings', 'settings', false),
 ];
 
-/** Development only. Everything here is reset to the seeded data first, except the role switcher. */
+/** Development only. Every state starts from the sample data, except the first run. Nothing is loaded until a button is pressed. */
 export default function Dev() {
   const navigate = useNavigate();
   const { theme, setTheme } = usePreferences();
   const [role, setRole] = useState<Role | null>(null);
   const open = (s: Scenario) => {
-    mockControl.reset();
+    mockControl.load(s.fresh ? undefined : sampleState());
     resetChat();
+    resetAutomationRuns();
+    resetReading();
     useToasts.getState().toasts.forEach((t) => hideToast(t.id));
     if (s.role) mockControl.setRole(s.role);
     if (s.set) mockControl.set(s.set);
@@ -83,7 +113,7 @@ export default function Dev() {
       <section className="stack">
         <h2>Sign in as</h2>
         <p className="muted">Keeps your data, so you can send an agent as one person and approve it as another.</p>
-        <div className="cluster">{ROLES.map((r) => <Button key={r} aria-pressed={role === r} onClick={() => { mockControl.setRole(r); setRole(r); refreshAll(); }}>{r}</Button>)}
+        <div className="cluster">{ROLES.map((r) => <Button key={r} aria-pressed={role === r} onClick={() => { if (!mockControl.hasAccount()) mockControl.load(sampleState()); mockControl.setRole(r); setRole(r); refreshAll(); }}>{r}</Button>)}
           <Button kind="primary" onClick={() => navigate('/')}>Go to Home</Button></div>
         <p role="status">{role && `Signed in as ${role}`}</p>
       </section>

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Draft, RunEvent, RunInput } from '../../domain/types';
+import type { AutomationInput, Draft, RunEvent, RunInput, SessionFilter } from '../../domain/types';
+import { localDay } from '../../domain/words';
+import { sampleState } from '../../fixtures/sampleData';
 import { createMockApi } from './createMockApi';
 
-const make = () => createMockApi({ latency: () => 0, tick: 0 });
+const fresh = () => createMockApi({ latency: () => 0, tick: 0 });
+/** With the sample data, for everything that needs work that was done before. */
+const make = () => createMockApi({ latency: () => 0, tick: 0, state: sampleState() });
 const PASSWORD = 'long-enough-password';
 type Mock = ReturnType<typeof make>;
 
@@ -14,6 +18,9 @@ async function collect<T>(events: AsyncIterable<T>, onEvent?: (e: T) => unknown)
   }
   return all;
 }
+const EVERYTHING: SessionFilter = { show: 'all', background: true, completed: true, unrouted: true };
+/** The reviews on the home screen of whoever is signed in. */
+const waiting = async ({ api }: Mock) => (await api.dashboard()).attention.flatMap((a) => (a.kind === 'review' ? [a.id] : []));
 const last = <T,>(list: T[]) => list[list.length - 1]!;
 const runWith = ({ api }: Mock, input: RunInput, decide: 'approve' | 'change' | 'cancel') =>
   collect<RunEvent>(api.startRun(input), (e) => e.type === 'needsApproval' && setTimeout(() => void api.decideAction(e.action.id, decide)));
@@ -22,6 +29,67 @@ async function testedDraft({ api }: Mock, folder: string, can: Draft['access'][n
   await collect(api.testDraft(draft.id));
   return draft;
 }
+
+describe('a fresh install', () => {
+  const ACCOUNT = { name: 'Test Person', workspace: 'Test Team', password: 'a-very-long-password' };
+  const setUp = async () => {
+    const mock = fresh();
+    await mock.api.createAccount(ACCOUNT);
+    return mock.api;
+  };
+  it('has no account, and nothing answers before there is one', async () => {
+    const { api } = fresh();
+    await expect(api.session()).rejects.toMatchObject({ code: 'no-account' });
+    await expect(api.dashboard()).rejects.toMatchObject({ code: 'no-account' });
+  });
+  it('makes the first person the only one, as administrator', async () => {
+    const api = await setUp();
+    expect(await api.session()).toMatchObject({ user: { name: 'Test Person' }, role: 'Administrator', workspace: 'Test Team' });
+    expect((await api.settings()).people).toHaveLength(1);
+    await expect(api.createAccount({ ...ACCOUNT, name: 'Someone else' })).rejects.toThrow('already has an account');
+  });
+  it('is empty, apart from one entry in the audit log', async () => {
+    const api = await setUp();
+    const lists = await Promise.all([api.listDocuments(), api.listRemovedDocuments(), api.listAgents(), api.listUpdates(), api.listAutomations(), api.listSessions(EVERYTHING), api.listWorktrees(), api.access()]);
+    expect(lists.flat()).toEqual([]);
+    expect(await api.systemInfo()).toBeNull();
+    expect(await api.storageStats()).toEqual({ ready: 0, reading: 0, attention: 0, locked: 0, sizeMB: 0 });
+    expect(await api.dashboard()).toEqual({ agentsLive: 0, runsToday: 0, documentsReady: 0, documentsReading: 0, nextAutomation: undefined, waitingForApproval: 0, blockedToday: 0, attention: [], recentRuns: [] });
+    expect(await api.settings()).toMatchObject({ models: [], storage: { recycleFiles: 0 } });
+    expect(await api.audit({})).toMatchObject({ verify: 'complete', blocked: 0, entries: [{ what: 'Account created', who: 'Test Person' }] });
+  });
+  it('keeps documents, folders, people and drafts that are added', async () => {
+    const api = await setUp();
+    const events = await collect(api.addDocuments([new File(['12345'], 'Dark password list.pdf')], { source: 'upload' }));
+    expect(last(events).doc).toMatchObject({ status: 'ready', sizeMB: 0.000005 });
+    // Nothing has counted the pages, so no number is made up.
+    expect(events.every((e) => e.doc.pageCount === undefined && e.doc.pagesRead === undefined)).toBe(true);
+    await api.updateAccess({ kind: 'folder', id: 'f1', folder: 'Plans', sensitivity: 'Normal', can: ['look'] });
+    await expect(api.updateAccess({ kind: 'folder', id: 'f2', folder: 'plans', sensitivity: 'Normal', can: ['look'] })).rejects.toThrow('already in the list');
+    const first = await api.createDraft({ description: 'Read the plans. List what is due.', access: [{ folder: 'Plans', can: ['look'] }] });
+    expect(first).toMatchObject({ name: 'New agent', job: 'Read the plans.', instructions: '1. Read the plans.\n2. List what is due.' });
+    // A second draft never writes over the first.
+    expect((await api.createDraft({ description: 'Something else.', access: [] })).name).toBe('New agent 2');
+    expect(await api.listAgents()).toHaveLength(2);
+    expect(await api.dashboard()).toMatchObject({ documentsReady: 1, agentsLive: 0 });
+  });
+  it('says that the engine isn’t connected instead of making up an answer', async () => {
+    const api = await setUp();
+    const end = last(await collect(api.startRun({ text: 'Email this report to everyone' })));
+    expect(end).toMatchObject({ type: 'failed', reason: expect.stringContaining('isn’t connected') });
+    expect(await api.listSessions(EVERYTHING)).toMatchObject([{ title: 'Email this report to everyone', status: 'Failed' }]);
+    const draft = await api.createDraft({ description: 'Read the plans.', access: [] });
+    await expect(collect(api.testDraft(draft.id))).rejects.toThrow('isn’t connected');
+    await expect(api.submitForApproval(draft.id, 'nobody')).rejects.toThrow('pass its tests');
+  });
+  it('accepts only the password that was chosen', async () => {
+    const mock = fresh();
+    await mock.api.createAccount(ACCOUNT);
+    mock.control.arrange((db) => db.worktrees.push({ id: 'w', name: 'W', agent: 'A', folder: 'F', owner: { id: 'x', name: 'X' }, state: 'Has changes', filesChanged: 1, sentForApproval: true, diff: { files: [] } }));
+    await expect(mock.api.mergeWorktree('w', 'another-long-password')).rejects.toThrow('isn’t right');
+    await mock.api.mergeWorktree('w', ACCOUNT.password);
+  });
+});
 
 describe('runs', () => {
   it('streams steps and then an answer with page numbers', async () => {
@@ -41,13 +109,13 @@ describe('runs', () => {
     if (end.type !== 'result' || end.result.kind !== 'files') throw new Error('expected moved files');
     expect(end.result.moved).toBe(12);
     await mock.api.undo(end.result.actionId);
-    const work = (await mock.api.listRecent()).find((r) => r.name === 'Moved 12 files')!;
-    expect((await mock.api.openPastRun(work.opens.id)).result).toMatchObject({ undone: true });
+    const work = (await mock.api.listSessions(EVERYTHING))[0]!;
+    expect(last((await mock.api.openSession(work.id)).turns).end).toMatchObject({ type: 'result', result: { undone: true } });
   });
   it.each(['change', 'cancel'] as const)('moves nothing on %s', async (decision) => {
     const mock = make();
     expect(last(await runWith(mock, { text: 'Sort my files' }, decision)).type).toBe('cancelled');
-    expect((await mock.api.privacy()).activity.some((e) => e.what.startsWith('Moved'))).toBe(false);
+    expect((await mock.api.audit({})).entries.some((e) => e.what.startsWith('Moved'))).toBe(false);
   });
   it('stops a run that waits for approval', async () => {
     const { api } = make();
@@ -79,11 +147,11 @@ describe('approval', () => {
     expect(draft.risk).toBe('Low');
     await mock.api.submitForApproval(draft.id, 'arun', 'Please check');
     mock.control.setRole('Supervisor');
-    expect((await mock.api.listReviews()).map((r) => r.id)).toContain(draft.id);
+    expect(await waiting(mock)).toContain(draft.id);
     await expect(mock.api.approve(draft.id, 'short')).rejects.toThrow('Nothing was approved');
     await mock.api.approve(draft.id, PASSWORD);
     expect((await mock.api.listAgents()).find((a) => a.id === draft.id)).toMatchObject({ status: 'Live', version: 1 });
-    expect((await mock.api.listReviews()).map((r) => r.id)).not.toContain(draft.id);
+    expect(await waiting(mock)).not.toContain(draft.id);
   });
   it('needs passed tests before sending, and new tests after an edit', async () => {
     const mock = make();
@@ -164,11 +232,6 @@ describe('approval', () => {
 });
 
 describe('rules', () => {
-  it('schedules only agents that look at or change files', async () => {
-    const { api } = make();
-    await expect(api.setSchedule('code-writer', { days: 'day', time: '08:00' })).rejects.toThrow('run automatically');
-    await api.setSchedule('document-helper', { days: 'day', time: '08:00' });
-  });
   it('lets only administrators change access, people and storage', async () => {
     const mock = make();
     const rule = (await mock.api.access())[0]!;
@@ -190,9 +253,175 @@ describe('rules', () => {
     await api.rollBack('scan-summariser', 2);
     expect((await api.listAgents()).find((a) => a.id === 'scan-summariser')).toMatchObject({ version: 2 });
   });
-  it('finds agents, documents, past work and settings', async () => {
+});
+
+describe('automations', () => {
+  const digest = (agentId: string): AutomationInput => ({ name: 'Pump digest', agentId, task: 'List what was done.', when: { kind: 'day', time: '06:00' }, catchUp: true });
+  it('needs a live agent that is approved to run on its own', async () => {
+    const mock = make();
+    await expect(mock.api.saveAutomation(digest('code-writer'))).rejects.toThrow('run programs');
+    await expect(mock.api.saveAutomation(digest('purchase-checker'))).rejects.toThrow('isn’t live');
+    await expect(mock.api.saveAutomation(digest('pump-history'))).rejects.toThrow('isn’t approved');
+    await expect(mock.api.requestAutoRuns('code-writer')).rejects.toThrow('run programs');
+    await mock.api.requestAutoRuns('pump-history');
+    await expect(mock.api.saveAutomation(digest('pump-history'))).rejects.toThrow('isn’t approved');
+    mock.control.setRole('Supervisor');
+    expect(await waiting(mock)).toContain('pump-history--auto');
+    await mock.api.approve('pump-history--auto', PASSWORD);
+    expect((await mock.api.saveAutomation(digest('pump-history'))).agent).toBe('Pump history');
+  });
+  it('does not let anyone approve their own request for automatic runs', async () => {
+    const mock = make();
+    mock.control.setRole('Supervisor');
+    await mock.api.requestAutoRuns('pump-history');
+    expect(await waiting(mock)).not.toContain('pump-history--auto');
+    await expect(mock.api.approve('pump-history--auto', PASSWORD)).rejects.toThrow('your own');
+  });
+  it('records a run as a background session', async () => {
     const { api } = make();
-    expect(new Set((await api.search('')).map((h) => h.kind))).toEqual(new Set(['Agent', 'Document', 'Past work', 'Setting']));
-    expect(await api.search('boiler')).toMatchObject([{ kind: 'Document', id: 'boiler' }]);
+    const events = await collect(api.runAutomationNow('inspection-digest'));
+    expect(last(events).type).toBe('result');
+    const run = (await api.listAutomationRuns('inspection-digest'))[0]!;
+    expect(run.result).toBe('Done');
+    expect((await api.listSessions(EVERYTHING)).find((s) => s.id === run.sessionId)).toMatchObject({ background: true, status: 'Done' });
+  });
+  it('fails with a reason, and works once the cause is fixed', async () => {
+    const { api } = make();
+    expect(last(await collect(api.runAutomationNow('invoice-check')))).toMatchObject({ type: 'failed', reason: expect.stringContaining('Vendor-invoice-scan.pdf') });
+    await api.resolveDocument('invoice', 'fix');
+    expect(last(await collect(api.runAutomationNow('invoice-check'))).type).toBe('result');
+    expect((await api.listAutomations()).find((a) => a.id === 'invoice-check')!.last).toEqual({ result: 'Done', reason: undefined });
+  });
+  it('has no next run while it is paused or the scheduler is off', async () => {
+    const { api } = make();
+    await api.setAutomationState('inspection-digest', 'paused');
+    const next = async () => (await api.listAutomations()).filter((a) => a.nextAt).map((a) => a.id);
+    expect(await next()).toEqual(expect.not.arrayContaining(['inspection-digest']));
+    expect(await next()).toContain('index-documents');
+    await api.setScheduler(false);
+    expect(await next()).toEqual([]);
+    expect((await api.dashboard()).nextAutomation).toBeUndefined();
+  });
+  it('is stopped by Stop all activity', async () => {
+    const { api } = make();
+    const events = await collect<RunEvent>(api.runAutomationNow('inspection-digest'), (e) => e.type === 'started' && void api.stopAll());
+    expect(last(events).type).toBe('cancelled');
+  });
+});
+
+describe('sessions and worktrees', () => {
+  it('hides completed, background and unrouted sessions until asked', async () => {
+    const { api } = make();
+    const quiet = await api.listSessions({ show: 'current', background: false, completed: false, unrouted: false });
+    expect(quiet.length).toBeGreaterThan(0);
+    expect(quiet.some((s) => s.background || s.unrouted || s.archived || s.status === 'Done')).toBe(false);
+    expect((await api.listSessions({ ...EVERYTHING, show: 'archived' })).every((s) => s.archived)).toBe(true);
+    expect((await api.listSessions({ ...EVERYTHING, name: 'bearing' })).map((s) => s.id)).toEqual(['bearing-limits']);
+  });
+  it('archives, deletes and restores a session', async () => {
+    const { api } = make();
+    const ids = async (show: SessionFilter['show']) => (await api.listSessions({ ...EVERYTHING, show })).map((s) => s.id);
+    await api.archiveSession('bearing-limits', true);
+    expect(await ids('current')).not.toContain('bearing-limits');
+    expect(await ids('archived')).toContain('bearing-limits');
+    await api.archiveSession('bearing-limits', false);
+    await api.deleteSession('bearing-limits');
+    expect(await ids('all')).not.toContain('bearing-limits');
+    await api.restoreSession('bearing-limits');
+    expect(await ids('current')).toContain('bearing-limits');
+  });
+  it('adds a follow-up to the same session', async () => {
+    const { api } = make();
+    const first = await collect(api.startRun({ text: 'Summarise this' }));
+    const sessionId = first[0]!.type === 'started' ? first[0]!.sessionId : '';
+    await collect(api.startRun({ text: 'And the limits?', sessionId }));
+    expect((await api.openSession(sessionId)).turns).toHaveLength(2);
+  });
+  it('merges a worktree only when another person approves it with a password', async () => {
+    const mock = make();
+    const find = async () => (await mock.api.listWorktrees()).find((w) => w.id === 'name-by-pump')!;
+    await mock.api.mergeWorktree('name-by-pump', PASSWORD);
+    expect(await find()).toMatchObject({ state: 'Has changes', sentForApproval: true });
+    mock.control.setRole('Supervisor');
+    expect((await mock.api.dashboard()).attention).toContainEqual(expect.objectContaining({ kind: 'worktree', id: 'name-by-pump' }));
+    await expect(mock.api.mergeWorktree('name-by-pump', 'short')).rejects.toThrow('Nothing was merged');
+    expect((await find()).state).toBe('Has changes');
+    await mock.api.mergeWorktree('name-by-pump', PASSWORD);
+    expect((await find()).state).toBe('Merged');
+  });
+});
+
+describe('documents', () => {
+  const file = (name: string) => new File(['x'], name);
+  it('goes through queued, reading, indexing and ready', async () => {
+    const { api } = make();
+    const statuses = (await collect(api.addDocuments([file('New.pdf')], { source: 'chat' }))).map((e) => e.doc.status);
+    expect([...new Set(statuses)]).toEqual(['queued', 'reading', 'indexing', 'ready']);
+    expect((await api.listDocuments())[0]).toMatchObject({ name: 'New.pdf', source: 'chat', status: 'ready' });
+  });
+  it('asks about a duplicate, and keeps one or replaces', async () => {
+    const { api } = make();
+    const copies = async () => (await api.listDocuments()).filter((d) => d.name === 'Inspection-report-14.pdf');
+    const add = async () => (await collect(api.addDocuments([file('inspection-report-14.pdf')], { source: 'upload' })))[0]!.doc;
+    const first = await add();
+    expect(first).toMatchObject({ status: 'duplicate', duplicateOf: 'report-14' });
+    await api.resolveDocument(first.id, 'keep one');
+    expect((await copies()).map((d) => d.id)).toEqual(['report-14']);
+    const second = await add();
+    await api.resolveDocument(second.id, 'replace');
+    const after = await api.listDocuments();
+    expect(after.some((d) => d.id === 'report-14')).toBe(false);
+    expect(after.find((d) => d.id === second.id)?.status).toBe('ready');
+  });
+  it('removes a document and puts it back', async () => {
+    const { api } = make();
+    const has = async () => (await api.listDocuments()).some((d) => d.id === 'shift-log');
+    await api.removeDocument('shift-log');
+    expect(await has()).toBe(false);
+    expect((await api.listRemovedDocuments()).map((d) => d.id)).toEqual(['shift-log']);
+    await api.restoreDocument('shift-log');
+    expect(await has()).toBe(true);
+  });
+  it('does not keep files from Chat when that is turned off', async () => {
+    const { api } = make();
+    await api.changeSettings({ kind: 'saveFromChat', on: false });
+    const [first] = await collect(api.addDocuments([file('Private.pdf')], { source: 'chat' }));
+    expect(first!.doc.temporary).toBe(true);
+    expect((await api.listDocuments()).some((d) => d.name === 'Private.pdf')).toBe(false);
+  });
+  it('answers from the chosen documents only', async () => {
+    const { api } = make();
+    const end = last(await collect(api.startRun({ text: 'Summarise', scope: ['shift-log'] })));
+    if (end.type !== 'result' || end.result.kind !== 'answer') throw new Error('expected an answer');
+    expect(end.result.findings.length).toBeGreaterThan(0);
+    expect(end.result.findings.every((f) => f.source.docId === 'shift-log')).toBe(true);
+  });
+});
+
+describe('home and audit log', () => {
+  it('counts approvals only for people who can approve', async () => {
+    const mock = make();
+    expect((await mock.api.dashboard()).waitingForApproval).toBeUndefined();
+    mock.control.setRole('Supervisor');
+    expect((await mock.api.dashboard()).waitingForApproval).toBe(3);
+  });
+  it('filters by type, person and day', async () => {
+    const { api } = make();
+    const all = (await api.audit({})).entries;
+    const blocked = (await api.audit({ type: 'Blocked' })).entries;
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(blocked.length).toBeLessThan(all.length);
+    expect(blocked.every((e) => e.type === 'Blocked')).toBe(true);
+    expect((await api.audit({ who: 'Arun Prakash' })).entries.every((e) => e.who === 'Arun Prakash')).toBe(true);
+    const today = localDay();
+    expect((await api.audit({ from: today, to: today })).entries.every((e) => localDay(new Date(e.at)) === today)).toBe(true);
+    expect((await api.audit({ from: '2001-01-01', to: '2001-01-02' })).entries).toEqual([]);
+  });
+  it('says in the report when an entry was changed', async () => {
+    const mock = make();
+    expect((await mock.api.saveReport({})).text).toContain('The history is complete.');
+    mock.control.set({ tampered: true });
+    expect((await mock.api.audit({})).verify).toBe('tampered');
+    expect((await mock.api.saveReport({})).text).toMatch(/TAMPERING DETECTED[^]*CHANGED LATER/);
   });
 });

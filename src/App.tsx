@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import { Agents } from './screens/agents/Agents';
+import { AuditLog } from './screens/audit/AuditLog';
+import { Automations } from './screens/automations/Automations';
 import { Chat } from './screens/chat/Chat';
 import { CreateAgent } from './screens/create-agent/CreateAgent';
 import { Documents } from './screens/documents/Documents';
 import { Home } from './screens/home/Home';
-import { Privacy } from './screens/privacy/Privacy';
 import { ReviewAgent } from './screens/review/ReviewAgent';
+import { Sessions } from './screens/sessions/Sessions';
 import { Settings } from './screens/settings/Settings';
 import { Welcome } from './screens/welcome/Welcome';
 import { usePreferences } from './state/ui';
@@ -54,7 +56,10 @@ export function App() {
         <Route path="/agents" element={<Agents />} />
         <Route path="/agents/new" element={<CreateAgent />} />
         <Route path="/agents/:id/review" element={<ReviewAgent />} />
-        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/automations" element={<Automations />} />
+        <Route path="/sessions" element={<Sessions />} />
+        <Route path="/audit" element={<AuditLog />} />
+        <Route path="/privacy" element={<Navigate to="/audit" replace />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<NotFound />} />
       </Route>

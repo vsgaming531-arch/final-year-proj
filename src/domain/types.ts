@@ -20,27 +20,52 @@ export interface FolderAccess {
 }
 export type Sensitivity = 'Normal' | 'Confidential';
 export type AccessRule =
-  | { kind: 'folder'; id: string; folder: string; files: number; sensitivity: Sensitivity; can: Permission[] }
+  | { kind: 'folder'; id: string; folder: string; files?: number; sensitivity: Sensitivity; can: Permission[] }
   | { kind: 'app'; id: string; app: string; use: string; allowed: boolean };
 
 // Documents -----------------------------------------------------------------
 
-export type DocStatus = 'ready' | 'reading' | 'attention' | 'locked';
+export type DocStatus = 'queued' | 'reading' | 'indexing' | 'ready' | 'attention' | 'locked' | 'duplicate';
+export type DocSource = 'upload' | 'chat';
 export interface Doc {
   id: string;
   name: string;
-  pageCount: number;
+  /** Left out until something has counted the pages. */
+  pageCount?: number;
+  sizeMB: number;
   addedAt: string;
+  source: DocSource;
   madeByYou?: boolean;
   status: DocStatus;
   pagesRead?: number;
+  /** How much of the file is indexed, from 0 to 1. */
+  indexed?: number;
   /** What is wrong with the file, in plain words. */
   problem?: string;
+  /** Set when the status is "duplicate": the document that is already here. */
+  duplicateOf?: string;
+  /** Attached in Chat while automatic saving is off. Never listed in Documents. */
+  temporary?: boolean;
   heading: string;
   pages: { page: number; lines: string[] }[];
+  /** Sessions whose answers used this document. */
+  usedIn: { sessionId: string; title: string }[];
+}
+export interface RemovedDoc {
+  id: string;
+  name: string;
+  removedAt: string;
 }
 export interface DocProgress {
   doc: Doc;
+}
+export interface StorageStats {
+  ready: number;
+  /** Waiting, being read or being indexed. */
+  reading: number;
+  attention: number;
+  locked: number;
+  sizeMB: number;
 }
 
 // Chat runs -----------------------------------------------------------------
@@ -48,11 +73,17 @@ export interface DocProgress {
 export interface Attachment {
   docId: string;
   name: string;
+  /** Added from Chat and kept in Documents. */
+  saved?: boolean;
 }
 export interface RunInput {
   text: string;
   file?: Attachment;
   agentId?: string;
+  /** The conversation this belongs to. Left out for a new one. */
+  sessionId?: string;
+  /** The documents an answer may use. Left out for all of them. */
+  scope?: string[];
   /** How to carry on after a page could not be read. */
   unreadablePage?: 'replace' | 'skip';
 }
@@ -104,29 +135,139 @@ export interface RunBlock {
   contact?: { name: string; role: string };
 }
 export type RunEvent =
-  | { type: 'started'; runId: string; title: string }
+  | { type: 'started'; runId: string; sessionId: string; title: string }
   | { type: 'steps'; steps: Step[] }
   | { type: 'needsApproval'; action: PendingAction }
   | { type: 'result'; result: RunResult }
   | { type: 'error'; problem: RunProblem }
   | { type: 'blocked'; block: RunBlock }
+  | { type: 'failed'; reason: string }
   | { type: 'cancelled' };
 
-/** A finished piece of chat work that can be opened again. */
-export interface PastRun {
+// Sessions --------------------------------------------------------------------
+
+export type SessionStatus = 'Working' | 'Done' | 'Needs approval' | 'Failed' | 'Blocked' | 'Stopped';
+/** One conversation with an agent. */
+export interface Session {
+  id: string;
+  title: string;
+  agentId?: string;
+  agent: string;
+  /** "main" for your real files, or the name of a worktree. */
+  place: string;
+  at: string;
+  status: SessionStatus;
+  archived: boolean;
+  /** Started by an automation, not by a person. */
+  background: boolean;
+  /** No agent has picked it up. */
+  unrouted: boolean;
+}
+export interface SessionFilter {
+  show: 'current' | 'archived' | 'all';
+  agent?: string;
+  name?: string;
+  background: boolean;
+  completed: boolean;
+  unrouted: boolean;
+}
+export interface PastTurn {
   runId: string;
   title: string;
   input: RunInput;
-  result: RunResult;
+  /** The event the work ended with. */
+  end: RunEvent;
+}
+export interface SessionDetail {
+  id: string;
+  turns: PastTurn[];
+  /** Work that was waiting for a decision. Starting it again asks the question again. */
+  resume?: RunInput;
 }
 
-export type RecentStatus = 'Done' | 'Draft' | 'Reading' | 'Needs attention';
-export interface RecentItem {
+export type WorktreeState = 'Has changes' | 'Clean' | 'Ready to merge' | 'Merged';
+export interface Worktree {
   id: string;
   name: string;
+  agent: string;
+  folder: string;
+  owner: User;
+  state: WorktreeState;
+  filesChanged: number;
+  sentForApproval: boolean;
+}
+export interface Diff {
+  files: { name: string; lines: string[] }[];
+}
+
+// Automations -----------------------------------------------------------------
+
+/** `day` counts from Sunday, 0 to 6. */
+export type When =
+  | { kind: 'day'; time: string }
+  | { kind: 'weekday'; time: string }
+  | { kind: 'week'; day: number; time: string }
+  | { kind: 'hours'; every: number };
+export interface AutomationInput {
+  /** Set when an automation that exists is changed. */
+  id?: string;
+  name: string;
+  agentId: string;
+  task: string;
+  when: When;
+  /** Run when the computer starts if it was off at the time. */
+  catchUp: boolean;
+}
+export interface Automation extends AutomationInput {
+  id: string;
+  agent: string;
+  folders: FolderAccess[];
+  state: 'on' | 'paused';
+  running: boolean;
+  nextAt?: string;
+  last?: { result: 'Done' | 'Failed'; reason?: string };
+}
+export interface AutomationRun {
+  id: string;
   at: string;
-  status: RecentStatus;
-  opens: { kind: 'work' | 'document' | 'agent'; id: string };
+  result: 'Done' | 'Failed' | 'Stopped' | 'Working';
+  seconds: number;
+  reason?: string;
+  sessionId: string;
+}
+
+// Home ------------------------------------------------------------------------
+
+export interface SystemInfo {
+  name: string;
+  online: boolean;
+  platform: string;
+  os: string;
+  processor: string;
+  version: string;
+  cpu: { cores: number; load: number };
+  memory: { usedGB: number; totalGB: number };
+  disk: { freeGB: number; totalGB: number };
+  engine: { online: boolean; model: string; size: string };
+}
+export type AttentionItem =
+  | { kind: 'review'; id: string; agent: string; from: string }
+  | { kind: 'worktree'; id: string; name: string; from: string }
+  | { kind: 'automation'; id: string; name: string; reason: string }
+  | { kind: 'document'; id: string; name: string; problem: string }
+  | { kind: 'update'; id: string; title: string; agents: number };
+export interface Dashboard {
+  agentsLive: number;
+  runsToday: number;
+  documentsReady: number;
+  documentsReading: number;
+  nextAutomation?: { name: string; at: string };
+  /** Left out for people who can't approve. */
+  waitingForApproval?: number;
+  blockedToday: number;
+  attention: AttentionItem[];
+  /** The newest first, at most five. */
+  recentRuns: Session[];
 }
 
 // Agents --------------------------------------------------------------------
@@ -137,10 +278,8 @@ export interface AgentVersion {
   at: string;
   note: string;
 }
-export interface Schedule {
-  days: 'day' | 'weekday';
-  time: string;
-}
+/** Whether automations may start the agent with nobody at the computer. */
+export type AutoRuns = 'no' | 'waiting' | 'approved';
 export interface Agent {
   id: string;
   name: string;
@@ -152,7 +291,9 @@ export interface Agent {
   versions: AgentVersion[];
   access: FolderAccess[];
   approval?: { by: string; at: string };
-  schedule: Schedule | null;
+  autoRuns: AutoRuns;
+  /** Set when an approver said no to automatic runs. */
+  autoRunsNote?: { by: string; note: string };
   hasReview: boolean;
   changeRequest?: { by: string; note: string };
   suggestion?: string;
@@ -196,6 +337,9 @@ export type TestEvent =
 export type Risk = 'Low' | 'Medium' | 'High';
 export interface Review {
   id: string;
+  /** What is being approved: a version of the agent, or letting automations start it. */
+  about: 'agent' | 'automatic runs';
+  agentId: string;
   agentName: string;
   isNew: boolean;
   builder: User;
@@ -213,31 +357,38 @@ export interface Review {
   status: 'waiting' | 'live' | 'changes requested';
   advanced: AdvancedInfo;
 }
-export interface ReviewRequest {
-  id: string;
-  agentName: string;
-  builder: string;
-  sentAt: string;
-}
 export interface UpdateBatch {
   id: string;
   title: string;
   agents: string[];
 }
 
-// Privacy, settings, search ---------------------------------------------------
+// Audit log and settings -------------------------------------------------------
 
+export const AUDIT_TYPES = ['Approvals', 'File changes', 'Programs run', 'Documents', 'Automations', 'Blocked'] as const;
+export type AuditType = (typeof AUDIT_TYPES)[number] | 'Settings';
 export interface Entry {
   id: string;
   at: string;
   who: string;
   what: string;
+  type: AuditType;
+  result: 'Done' | 'Blocked' | 'Failed' | 'Stopped';
+  detail: string;
   fingerprint: string;
   changedLater: boolean;
 }
-export interface PrivacyReport {
-  activity: Entry[];
+/** Days are "2026-12-22". Anything left out is not filtered. */
+export interface AuditFilter {
+  type?: (typeof AUDIT_TYPES)[number];
+  from?: string;
+  to?: string;
+  who?: string;
+}
+export interface AuditReport {
+  entries: Entry[];
   verify: 'complete' | 'tampered';
+  /** Attempts blocked in the last seven days, whatever the filter is. */
   blocked: number;
 }
 
@@ -246,32 +397,33 @@ export interface Model {
   name: string;
   use: string;
   size: string;
-  technicalName: string;
+  technicalName?: string;
 }
 export interface Settings {
   models: Model[];
   people: Person[];
   storage: { recycleSize: string; recycleFiles: number; undoDays: number };
   suggestions: boolean;
+  documents: { saveFromChat: boolean; keepRemovedDays: number };
 }
 export type SettingsChange =
   | { kind: 'role'; userId: string; role: Role }
   | { kind: 'addPerson'; name: string; role: Role }
-  | { kind: 'addModel'; fileName: string }
+  | { kind: 'addModel'; fileName: string; sizeMB: number }
   | { kind: 'emptyRecycle' }
-  | { kind: 'suggestions'; on: boolean };
-
-export type SearchKind = 'Agent' | 'Document' | 'Past work' | 'Setting';
-export interface SearchHit {
-  id: string;
-  kind: SearchKind;
-  name: string;
-}
+  | { kind: 'suggestions'; on: boolean }
+  | { kind: 'saveFromChat'; on: boolean }
+  | { kind: 'keepRemoved'; days: number };
 
 export type ModelChoice = 'general' | 'light' | 'file';
+export interface NewAccount {
+  name: string;
+  workspace: string;
+  password: string;
+}
 export interface ModelProgress {
-  doneGB: number;
+  /** From 0 to 1. */
+  part: number;
   totalGB: number;
-  minutesLeft: number;
   ready: boolean;
 }

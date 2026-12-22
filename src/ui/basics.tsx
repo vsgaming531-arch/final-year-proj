@@ -1,11 +1,10 @@
 import {
   AlertTriangle, Ban, Check, CircleAlert, FileText, Info, LoaderCircle, RotateCw, X, type LucideIcon,
 } from 'lucide-react';
-import { useId, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { Link } from 'react-router';
 import { messageOf } from '../api/OrchestratorApi';
 import type { AdvancedInfo, Step } from '../domain/types';
-import { usePreferences } from '../state/ui';
 
 type Kind = 'primary' | 'default' | 'quiet' | 'danger';
 const KIND: Record<Kind, string> = { primary: 'btn btn-p', default: 'btn', quiet: 'btn btn-q', danger: 'btn btn-d' };
@@ -29,28 +28,18 @@ export function LinkButton({ kind = 'default', className, ...rest }: ComponentPr
   return <Link className={cx(KIND[kind], className)} {...rest} />;
 }
 
-export function ActionCard({ icon: Icon, title, text, to }: { icon: LucideIcon; title: string; text: string; to: string }) {
-  return (
-    <Link className="card act" to={to}>
-      <Icon aria-hidden />
-      <h2 style={{ fontSize: 16, lineHeight: 1.4 }}>{title}</h2>
-      <p className="muted">{text}</p>
-    </Link>
-  );
-}
-
 export type Tone = 'neutral' | 'ok' | 'warn' | 'bad';
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return <span className={cx('badge', tone !== 'neutral' && tone)}>{children}</span>;
 }
 const STATUS_TONE: Record<string, Tone> = {
-  Done: 'ok', Ready: 'ok', Live: 'ok', 'Needs attention': 'warn', 'Waiting for approval': 'warn', Locked: 'warn', Suspended: 'bad',
+  Done: 'ok', Ready: 'ok', Live: 'ok', Merged: 'ok', 'Ready to merge': 'ok', 'Needs attention': 'warn', 'Needs approval': 'warn', 'Waiting for approval': 'warn', Locked: 'warn', Suspended: 'bad', Failed: 'bad', Blocked: 'bad',
 };
 export const StatusBadge = ({ status }: { status: string }) => <Badge tone={STATUS_TONE[status]}>{status}</Badge>;
 
 const BANNER_ICON = { ok: Check, warn: Ban, bad: AlertTriangle } as const;
-export function Banner({ tone, title, children, actions, icon, alert = tone !== 'ok' }: {
-  tone: 'ok' | 'warn' | 'bad'; title: string; children?: ReactNode; actions?: ReactNode; icon?: LucideIcon; alert?: boolean;
+export function Banner({ tone, title, children, actions, icon, alert = tone !== 'ok', heading: Heading = 'h2' }: {
+  tone: 'ok' | 'warn' | 'bad'; title: string; children?: ReactNode; actions?: ReactNode; icon?: LucideIcon; alert?: boolean; heading?: 'h2' | 'h4';
 }) {
   const Icon = icon ?? BANNER_ICON[tone];
   return (
@@ -58,7 +47,7 @@ export function Banner({ tone, title, children, actions, icon, alert = tone !== 
       <Icon aria-hidden />
       <div className="grow stack">
         <div className="stack g4">
-          <h2 style={{ fontSize: 18 }}>{title}</h2>
+          <Heading style={{ fontSize: 18 }}>{title}</Heading>
           {children}
         </div>
         {actions && <div className="cluster">{actions}</div>}
@@ -67,19 +56,7 @@ export function Banner({ tone, title, children, actions, icon, alert = tone !== 
   );
 }
 
-export function Hint({ id, children }: { id: string; children: ReactNode }) {
-  const dismissed = usePreferences((s) => s.dismissedHints.includes(id));
-  const dismiss = usePreferences((s) => s.dismissHint);
-  if (dismissed) return null;
-  return (
-    <div className="hint">
-      <Info aria-hidden />
-      <p className="grow">{children}</p>
-      <Button kind="quiet" onClick={() => dismiss(id)}>Got it</Button>
-    </div>
-  );
-}
-/** The same bar without a dismiss button, for a fact that always applies. */
+/** A fact that always applies. */
 export function Note({ children }: { children: ReactNode }) {
   return (
     <div className="hint" style={{ padding: '12px 16px' }}>
@@ -127,17 +104,17 @@ export function TextArea({ label, help, error, ...rest }: TextareaHTMLAttributes
     </div>
   );
 }
-export function SelectField({ label, help, options, value, onChange, disabled }: {
-  label: ReactNode; help?: ReactNode; options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; disabled?: boolean;
+export function SelectField({ label, help, error, options, value, onChange, disabled }: {
+  label: ReactNode; help?: ReactNode; error?: string; options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; disabled?: boolean;
 }) {
-  const { id, input } = useFieldIds({ help });
+  const { id, input } = useFieldIds({ help, error });
   return (
     <div>
       <label className="label" htmlFor={id}>{label}</label>
       <select className="field" {...input} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <FieldNotes id={id} help={help} />
+      <FieldNotes id={id} help={help} error={error} />
     </div>
   );
 }
@@ -200,12 +177,12 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, children 
   );
 }
 
-export function ProgressBar({ label, part, text }: { label: string; part: number; text: ReactNode }) {
+export function ProgressBar({ label, part, text, thin }: { label: string; part: number; text?: ReactNode; thin?: boolean }) {
   const percent = Math.round(part * 100);
   return (
     <div className="stack g8">
-      <div className="bar" role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><div style={{ width: `${percent}%` }} /></div>
-      <p className="muted small">{text}</p>
+      <div className={thin ? 'bar thin' : 'bar'} role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><div style={{ width: `${percent}%` }} /></div>
+      {text && <p className="muted small">{text}</p>}
     </div>
   );
 }
@@ -282,6 +259,60 @@ export function Paper({ heading, children, height }: { heading: string; children
 export const YesLine = ({ children }: { children: ReactNode }) => <li className="line"><Check aria-hidden className="ok-ink" /><span>{children}</span></li>;
 export const NoLine = ({ children }: { children: ReactNode }) => <li className="line"><X aria-hidden className="muted" /><span>{children}</span></li>;
 
+/** A number that leads to the place it counts. Give it `to` or `onClick`, or neither for a plain one. */
+export function StatTile({ label, value, note, tone, to, onClick, pressed }: {
+  label: string; value: ReactNode; note?: ReactNode; tone?: 'warn' | 'bad'; to?: string; onClick?: () => void; pressed?: boolean;
+}) {
+  const body = (
+    <>
+      <span className="muted">{label}</span>
+      <span className={cx('tile-value', tone && `${tone}-ink`)}>{value}</span>
+      {note && <span className="muted small">{note}</span>}
+    </>
+  );
+  if (to) return <Link className="card tile" to={to}>{body}</Link>;
+  if (onClick) return <button type="button" className="card tile" aria-pressed={pressed} onClick={onClick}>{body}</button>;
+  return <div className="card tile">{body}</div>;
+}
+
+/** An icon, one sentence and one action. */
+export function EmptyState({ icon: Icon, children, action }: { icon: LucideIcon; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="card empty">
+      <Icon aria-hidden className="muted" />
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/** A button that opens a small panel below it. Closes on Esc and on a click outside. */
+export function Popover({ label, icon: Icon, children }: { label: string; icon?: LucideIcon; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+  return (
+    <div className="popover" ref={box} onKeyDown={(e) => {
+      if (e.key !== 'Escape' || !open) return;
+      setOpen(false);
+      box.current?.querySelector('button')?.focus();
+    }} onBlur={(e) => {
+      if (e.relatedTarget && !box.current?.contains(e.relatedTarget)) setOpen(false);
+    }}>
+      <Button aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{Icon && <Icon aria-hidden />}{label}</Button>
+      {open && <div className="popover-panel" id={id} role="group" aria-label={label}>{children}</div>}
+    </div>
+  );
+}
+
 // Loading and errors ----------------------------------------------------------
 
 export function Loading({ text }: { text: string }) {
@@ -300,9 +331,10 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
     </div>
   );
 }
-export function LoadError({ title, error, retry }: { title: string; error: unknown; retry: () => void }) {
+/** `part` marks one part of a screen that failed, not the whole screen. */
+export function LoadError({ title, error, retry, part }: { title: string; error: unknown; retry: () => void; part?: boolean }) {
   return (
-    <Banner tone="bad" title={title} actions={<><Button kind="primary" onClick={retry}><RotateCw aria-hidden />Try again</Button><LinkButton to="/">Go to Home</LinkButton></>}>
+    <Banner tone="bad" title={title} actions={<><Button kind={part ? 'default' : 'primary'} onClick={retry}><RotateCw aria-hidden />Try again</Button>{!part && <LinkButton to="/">Go to Home</LinkButton>}</>}>
       <p>{messageOf(error)}</p>
     </Banner>
   );

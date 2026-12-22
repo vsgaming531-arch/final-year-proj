@@ -1,14 +1,18 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/hooks';
 import { createMockApi } from '../api/mock/createMockApi';
+import { emptyState } from '../api/mock/state';
 import { App } from '../App';
-import { formatWhen, formatSchedule } from '../domain/words';
-import { hideToast, showToast, usePreferences, useToasts } from '../state/ui';
-import { Hint, Switch, TextField } from './basics';
+import { sampleState } from '../fixtures/sampleData';
+import { formatSchedule, nextRun, previousRuns } from '../domain/schedule';
+import type { When } from '../domain/types';
+import { formatAgo, formatMB, formatSeconds, formatWhen } from '../domain/words';
+import { hideToast, showToast, useToasts } from '../state/ui';
+import { Switch, TextField } from './basics';
 import { Confirm, PasswordDialog, Toasts } from './overlays';
 
 describe('dates', () => {
@@ -17,8 +21,32 @@ describe('dates', () => {
     [new Date(2026, 11, 22, 9, 12), 'Today, 09:12'],
     [new Date(2026, 11, 21, 16, 20), 'Yesterday, 16:20'],
     [new Date(2026, 11, 18, 11, 5), '18 Dec, 11:05'],
+    [new Date(2026, 11, 23, 3, 0), 'Tomorrow, 03:00'],
   ])('%s', (date, text) => expect(formatWhen(date.toISOString(), now)).toBe(text));
-  it('describes a schedule', () => expect(formatSchedule({ days: 'weekday', time: '07:30' })).toBe('Every weekday at 07:30'));
+  // 22 December 2026 is a Tuesday.
+  it.each<[When, string, Date]>([
+    [{ kind: 'day', time: '07:30' }, 'Every day at 07:30', new Date(2026, 11, 23, 7, 30)],
+    [{ kind: 'day', time: '18:00' }, 'Every day at 18:00', new Date(2026, 11, 22, 18, 0)],
+    [{ kind: 'weekday', time: '07:30' }, 'Weekdays at 07:30', new Date(2026, 11, 23, 7, 30)],
+    [{ kind: 'week', day: 1, time: '09:00' }, 'Every Monday at 09:00', new Date(2026, 11, 28, 9, 0)],
+    [{ kind: 'week', day: 2, time: '12:00' }, 'Every Tuesday at 12:00', new Date(2026, 11, 29, 12, 0)],
+    [{ kind: 'hours', every: 5 }, 'Every 5 hours', new Date(2026, 11, 22, 15, 0)],
+    [{ kind: 'hours', every: 1 }, 'Every hour', new Date(2026, 11, 22, 13, 0)],
+  ])('schedule %j', (when, text, next) => {
+    expect(formatSchedule(when)).toBe(text);
+    expect(nextRun(when, now)).toEqual(next);
+  });
+  it('skips the weekend on weekdays', () => {
+    const friday = new Date(2026, 11, 25, 12, 0);
+    expect(nextRun({ kind: 'weekday', time: '07:30' }, friday)).toEqual(new Date(2026, 11, 28, 7, 30));
+    expect(previousRuns({ kind: 'weekday', time: '07:30' }, 2, new Date(2026, 11, 28, 8, 0))).toEqual([new Date(2026, 11, 28, 7, 30), new Date(2026, 11, 25, 7, 30)]);
+  });
+  it('shortens ages, times and sizes', () => {
+    const ago = (minutes: number) => formatAgo(new Date(now.getTime() - minutes * 60_000).toISOString(), now);
+    expect([ago(0), ago(12), ago(125), ago(60 * 73)]).toEqual(['just now', '12m ago', '2h ago', '3d ago']);
+    expect([formatSeconds(41), formatSeconds(125)]).toEqual(['41s', '2m 05s']);
+    expect([formatMB(0), formatMB(0.05), formatMB(2.4), formatMB(18.6), formatMB(4700)]).toEqual(['0 MB', '50 KB', '2.4 MB', '19 MB', '4.7 GB']);
+  });
 });
 
 function DialogExample({ onConfirm = () => {} }) {
@@ -74,14 +102,6 @@ describe('toast', () => {
 });
 
 describe('basics', () => {
-  it('keeps a hint dismissed', async () => {
-    const { unmount } = render(<Hint id="test">Tip</Hint>);
-    await userEvent.click(screen.getByText('Got it'));
-    unmount();
-    render(<Hint id="test">Tip</Hint>);
-    expect(screen.queryByText('Tip')).toBeNull();
-    expect(usePreferences.getState().dismissedHints).toContain('test');
-  });
   it('links field errors to the field', () => {
     render(<TextField label="Name" error="Enter a name." />);
     expect(screen.getByLabelText('Name')).toHaveAccessibleDescription('Enter a name.');
@@ -95,24 +115,47 @@ describe('basics', () => {
 });
 
 describe('app', () => {
-  function open(path: string) {
-    const mock = createMockApi({ latency: () => 0, tick: 0 });
+  function open(path: string, state = sampleState()) {
+    const mock = createMockApi({ latency: () => 0, tick: 0, state });
     render(<ApiProvider api={mock.api}><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></ApiProvider>);
     return mock;
   }
   it('works with any adapter that implements the interface', async () => {
     open('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Good morning, Meena.' })).toBeInTheDocument();
-    expect(await screen.findByText('Inspection-note-14.docx')).toBeInTheDocument();
-    expect(screen.queryByText('Waiting for you')).toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(await screen.findByText('Local engine')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Documents ready/ })).toHaveTextContent('24');
+    expect(screen.queryByText('Waiting for approval')).toBeNull();
   });
-  it('opens a palette result with the keyboard', async () => {
-    const user = userEvent.setup();
+  it('opens the first run when there is no account, whatever the address', async () => {
+    open('/documents', emptyState());
+    expect(await screen.findByLabelText('Workspace name')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+  it('leaves the first run when there is an account', async () => {
+    open('/welcome');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+  });
+  it('sends the old Privacy address to the audit log', async () => {
+    open('/privacy');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Audit log' })).toBeInTheDocument();
+  });
+  it('has no search shortcut', async () => {
     open('/');
-    await user.keyboard('{Control>}k{/Control}');
-    await user.type(screen.getByRole('combobox'), 'scan summ');
-    await vi.waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
-    await user.keyboard('{Enter}');
-    expect(await screen.findByRole('dialog', { name: 'Scan summariser' })).toBeInTheDocument();
+    await userEvent.keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+  it('blocks Save for an agent that isn’t approved to run on its own', async () => {
+    const user = userEvent.setup();
+    open('/automations');
+    await user.click(await screen.findByRole('button', { name: 'New automation' }));
+    await screen.findByRole('option', { name: 'Pump history' });
+    const dialog = within(screen.getByRole('dialog'));
+    await user.selectOptions(dialog.getByLabelText('Agent'), 'Pump history');
+    expect(dialog.getByText('This agent isn’t approved to run on its own yet')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Save automation' })).toBeDisabled();
+    await user.selectOptions(dialog.getByLabelText('Agent'), 'Scan summariser');
+    expect(dialog.getByRole('button', { name: 'Save automation' })).toBeEnabled();
   });
 });

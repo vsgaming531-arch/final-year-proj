@@ -6,27 +6,21 @@ export type ThemeChoice = 'light' | 'dark' | 'system';
 interface Preferences {
   theme: ThemeChoice;
   reduceMotion: boolean;
-  dismissedHints: string[];
   setTheme: (theme: ThemeChoice) => void;
   setReduceMotion: (on: boolean) => void;
-  dismissHint: (id: string) => void;
 }
-/** Kept between visits, because a dismissed hint has to stay dismissed. */
+/** Kept between visits. */
 export const usePreferences = create<Preferences>()(
   persist(
     (set) => ({
       theme: 'light',
       reduceMotion: false,
-      dismissedHints: [],
       setTheme: (theme) => set({ theme }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
-      dismissHint: (id) => set((s) => ({ dismissedHints: [...s.dismissedHints, id] })),
     }),
     { name: 'orchestrator-preferences' },
   ),
 );
-
-export const usePalette = create<{ open: boolean }>(() => ({ open: false }));
 
 export interface Toast {
   id: number;

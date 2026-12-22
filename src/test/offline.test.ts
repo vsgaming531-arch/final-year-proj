@@ -27,3 +27,15 @@ describe('screens use only the API interface', () => {
     expect(read(f)).not.toMatch(/from '(node:|fs|path|os|child_process)/);
   });
 });
+
+describe('the app starts empty', () => {
+  const isSample = (f: string) => f.startsWith('fixtures/') || f.startsWith('screens/dev/');
+  const app = files.filter((f) => !isSample(f));
+  const SAMPLE = /akaza|pump|meena|arun|kavitha|inspection-report|scan summariser|shift handover|lorem|report-14|\bP-2\d\d\b/i;
+  it.each(app)('%s contains no sample names', (f) => {
+    expect(read(f).split('\n').filter((line) => SAMPLE.test(line))).toEqual([]);
+  });
+  it.each(app)('%s does not load the sample data', (f) => {
+    expect(read(f)).not.toMatch(/fixtures\//);
+  });
+});

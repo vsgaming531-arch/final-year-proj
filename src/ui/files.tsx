@@ -1,8 +1,10 @@
 import { Paperclip, X } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { refreshAll, useApi, useQuery } from '../api/hooks';
+import { useApi, useQuery } from '../api/hooks';
+import { messageOf } from '../api/OrchestratorApi';
 import type { Attachment } from '../domain/types';
 import { plural } from '../domain/words';
+import { addFiles } from '../state/documents';
 import { Button, IconButton, Loading } from './basics';
 import { Dialog } from './overlays';
 
@@ -28,25 +30,27 @@ export function FileButton({ children, accept, multiple, kind, onFiles }: {
 function AttachDialog({ onPick, onClose }: { onPick: (file: Attachment) => void; onClose: () => void }) {
   const api = useApi();
   const docs = useQuery((a) => a.listDocuments());
-  const [reading, setReading] = useState('');
-  const add = async (files: File[]) => {
-    let last: Attachment | undefined;
-    for await (const { doc } of api.addDocuments(files)) {
-      setReading(doc.status === 'reading' ? `Reading ${doc.name}, page ${doc.pagesRead} of ${doc.pageCount}` : '');
-      last = { docId: doc.id, name: doc.name };
-    }
-    refreshAll();
-    if (last) onPick(last);
+  const [error, setError] = useState('');
+  /** Attaches the file straight away. It is read and indexed while the message is written. */
+  const add = ([file]: File[]) => {
+    let picked = false;
+    addFiles(api, [file!], 'chat', (doc) => {
+      if (picked) return;
+      picked = true;
+      const isNew = doc.status === 'queued';
+      onPick({ docId: doc.id, name: doc.name, saved: isNew && !doc.temporary ? true : undefined });
+    }).catch((e) => setError(messageOf(e)));
   };
   return (
     <Dialog title="Attach a file" wide onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button><FileButton accept={DOCUMENT_TYPES} onFiles={add}>Choose from this computer</FileButton></>}>
-      {reading && <Loading text={reading} />}
+      <p className="muted">A file from this computer is saved to Documents too, unless this is turned off in Settings.</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
       {docs.data ? (
         <ul className="card list" style={{ maxHeight: 360, overflowY: 'auto' }}>
-          {docs.data.filter((d) => d.status !== 'locked').map((d) => (
+          {docs.data.filter((d) => d.status !== 'locked' && d.status !== 'duplicate').map((d) => (
             <li key={d.id}>
               <button type="button" className="doc-name" style={{ width: '100%', minHeight: 56, padding: '0 16px' }} onClick={() => onPick({ docId: d.id, name: d.name })}>
-                <span className="grow cut strong">{d.name}</span><span className="muted small">{plural(d.pageCount, 'page')}</span>
+                <span className="grow cut strong">{d.name}</span>{d.pageCount && <span className="muted small">{plural(d.pageCount, 'page')}</span>}
               </button>
             </li>
           ))}

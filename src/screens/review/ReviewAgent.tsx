@@ -19,6 +19,7 @@ export function ReviewAgent() {
   const { id = '' } = useParams();
   const review = useQuery((api) => api.getReview(id), id);
   const [advanced, setAdvanced] = useState(false);
+  const workspace = useSession().data?.workspace;
   const r = review.data;
   if (!r) {
     return (
@@ -28,26 +29,31 @@ export function ReviewAgent() {
       </Page>
     );
   }
-  const badge = r.status === 'live' ? <Badge tone="ok">Live</Badge> : r.status === 'changes requested' ? <Badge tone="warn">Changes requested</Badge> : <Badge tone="warn">Waiting for approval</Badge>;
+  const auto = r.about === 'automatic runs';
+  const badge = r.status === 'live' ? <Badge tone="ok">{auto ? 'Approved' : 'Live'}</Badge> : r.status === 'changes requested' ? <Badge tone="warn">Changes requested</Badge> : <Badge tone="warn">Waiting for approval</Badge>;
   return (
     <Page title={`Review ${r.agentName}`}>
       <div className="cluster" style={{ alignItems: 'flex-start' }}>
-        <div className="grow"><h1>Review: {r.agentName}</h1><p className="muted" style={{ marginTop: 4 }}>Built by {r.builder.name}. Sent {whenInSentence(r.sentAt)}.</p></div>
+        <div className="grow"><h1>Review: {r.agentName}{auto && ', running on its own'}</h1><p className="muted" style={{ marginTop: 4 }}>{auto ? 'Asked for' : 'Built'} by {r.builder.name}. Sent {whenInSentence(r.sentAt)}.</p></div>
         <div className="cluster" style={{ minHeight: 44 }}>{badge}<Switch label="Advanced" on={advanced} onChange={setAdvanced} /></div>
       </div>
       {r.status === 'live' && (
-        <Banner tone="ok" title="Approved and live" actions={<LinkButton kind="primary" to="/agents">Go to Agents</LinkButton>}>
-          <p>Everyone in Pump House Maintenance can run {r.agentName} now. {firstName(r.builder.name)} sees it on Home. If something goes wrong, open the agent and go back to an earlier version.</p>
+        auto ? (
+          <Banner tone="ok" title="Approved to run on its own" actions={<LinkButton kind="primary" to="/automations">Go to Automations</LinkButton>}>
+            <p>Automations can start {r.agentName} at set times now. You can pause them all with the scheduler switch in Automations.</p>
+          </Banner>
+        ) : <Banner tone="ok" title="Approved and live" actions={<LinkButton kind="primary" to="/agents">Go to Agents</LinkButton>}>
+          <p>Everyone in {workspace} can run {r.agentName} now. {firstName(r.builder.name)} sees it in Agents. If something goes wrong, open the agent and go back to an earlier version.</p>
         </Banner>
       )}
-      {r.status === 'changes requested' && <Banner tone="warn" title="Changes requested" alert={false} actions={<LinkButton to="/agents">Go to Agents</LinkButton>}><p>{firstName(r.builder.name)} sees your note on Home. Nothing went live.</p></Banner>}
+      {r.status === 'changes requested' && <Banner tone="warn" title="Changes requested" alert={false} actions={<LinkButton to="/agents">Go to Agents</LinkButton>}><p>{firstName(r.builder.name)} sees your note {auto ? 'when choosing this agent for an automation. It can’t run on its own' : 'in Agents. Nothing went live'}.</p></Banner>}
       <div className="cols">
         <div className="wide stack g24"><Changes review={r} /><Tests review={r} /></div>
         <div className="narrow stack g24">
           <Decision review={r} />
           <section className="card pad stack">
             <h2>What this approval covers</h2>
-            <p>This exact agent, model and tool versions. A change to any of them needs a new review.</p>
+            <p>{auto ? 'Automations may start this agent with nobody at the computer. They can look at and change files in its approved folders. They can’t run programs or change system settings.' : 'This exact agent, model and tool versions. A change to any of them needs a new review.'}</p>
           </section>
           {advanced && <AdvancedPanel info={r.advanced} />}
         </div>
@@ -107,18 +113,20 @@ function Decision({ review: r }: { review: Review }) {
   const failure = r.tests.find((t) => t.security && !t.passed);
   const approved = r.approvals.length;
   const builder = firstName(r.builder.name);
+  const auto = r.about === 'automatic runs';
+  const act = auto ? 'Approve automatic runs' : 'Approve and make live';
 
   let choice = null;
   if (r.status === 'waiting' && session) {
-    if (session.user.id === r.builder.id) choice = <Note>You can’t approve your own agent. Someone else always checks first.</Note>;
+    if (session.user.id === r.builder.id) choice = <Note>You can’t approve your own {auto ? 'request' : 'agent'}. Someone else always checks first.</Note>;
     else if (!canApprove(session.role)) choice = <Note>Only supervisors and administrators can approve agents.</Note>;
-    else if (r.approvals.some((a) => a.userId === session.user.id)) choice = <Note>You have approved this agent. It goes live when one more person approves it.</Note>;
+    else if (r.approvals.some((a) => a.userId === session.user.id)) choice = <Note>You have approved this. One more person has to approve it too.</Note>;
     else {
       choice = (
         <>
-          <p className="muted">{builder} built this agent, so the decision is yours.</p>
+          <p className="muted">{builder} {auto ? 'asked for this' : 'built this agent'}, so the decision is yours.</p>
           {failure && <Banner tone="bad" title="You can’t approve this agent yet"><p>It failed a security test. {failure.detail} Ask {builder} to change it.</p></Banner>}
-          <Button kind="primary" disabled={!!failure} onClick={() => setApproving(true)}>Approve and make live</Button>
+          <Button kind="primary" disabled={!!failure} onClick={() => setApproving(true)}>{act}</Button>
           <Button aria-expanded={asking} onClick={() => setAsking(!asking)}>Request changes</Button>
           {asking && (
             <form className="stack" noValidate onSubmit={(e) => {
@@ -143,14 +151,14 @@ function Decision({ review: r }: { review: Review }) {
       <p>{RISK[r.risk].text}{r.requiredApprovers > 1 && approved > 0 && ` Approved so far by ${r.approvals.map((a) => a.name).join(' and ')}.`}</p>
       {choice}
       {approving && (
-        <PasswordDialog title={approved + 1 < r.requiredApprovers ? `Approve ${r.agentName}?` : `Make ${r.agentName} live?`} label="Enter your password to approve" act="Approve and make live" typeToConfirm={r.confirmFolder}
+        <PasswordDialog title={auto ? `Let ${r.agentName} run on its own?` : approved + 1 < r.requiredApprovers ? `Approve ${r.agentName}?` : `Make ${r.agentName} live?`} label="Enter your password to approve" act={act} typeToConfirm={r.confirmFolder}
           onClose={() => setApproving(false)}
           onConfirm={async (password) => {
             await api.approve(r.id, password);
             refreshAll();
           }}>
-          <p>{approved + 1 < r.requiredApprovers ? 'Yours is the first of two approvals. It goes live when a second person approves it too.' : 'Everyone in Pump House Maintenance will be able to run it straight away.'}</p>
-          <p className="muted">Your name and the time go into the history. You can go back to an earlier version later.</p>
+          <p>{approved + 1 < r.requiredApprovers ? 'Yours is the first of two approvals. A second person has to approve it too.' : auto ? 'Automations can start it straight away.' : `Everyone in ${session?.workspace} will be able to run it straight away.`}</p>
+          <p className="muted">Your name and the time go into the audit log.{!auto && ' You can go back to an earlier version later.'}</p>
         </PasswordDialog>
       )}
     </section>

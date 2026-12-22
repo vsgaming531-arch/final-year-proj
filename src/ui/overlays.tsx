@@ -116,11 +116,11 @@ export function PasswordDialog({ title, children, label, act, typeToConfirm, onC
   );
 }
 
-export function Drawer({ title, badge, children, onClose }: { title: string; badge?: ReactNode; children: ReactNode; onClose: () => void }) {
+export function Drawer({ title, badge, wide, children, onClose }: { title: string; badge?: ReactNode; wide?: boolean; children: ReactNode; onClose: () => void }) {
   const modal = useModal(onClose);
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="drawer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} {...modal}>
+      <div className={wide ? 'drawer wide' : 'drawer'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} {...modal}>
         <div className="cluster" style={{ padding: '20px 16px 16px 28px' }}>
           <h2 className="grow">{title}</h2>{badge}
           <IconButton label="Close" onClick={onClose}><X aria-hidden /></IconButton>

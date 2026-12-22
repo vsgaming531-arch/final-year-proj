@@ -1,8 +1,8 @@
-import { FolderInput, List, X } from 'lucide-react';
+import { FileText, List, SlidersHorizontal, X } from 'lucide-react';
 import { useState } from 'react';
 import { showToast } from '../../state/ui';
 import {
-  ActionCard, Badge, Banner, Button, Checkbox, Diff, IconButton, Note, ProgressBar, Segmented, SelectField, SkeletonRows, SourceChip, StatusBadge, Stepper, Switch, TextArea, TextField, Timeline,
+  Badge, Banner, Button, Checkbox, Diff, EmptyState, IconButton, Note, Popover, ProgressBar, Segmented, SelectField, SkeletonRows, SourceChip, StatTile, StatusBadge, Stepper, Switch, TextArea, TextField, Timeline,
 } from '../../ui/basics';
 import { Confirm, Drawer, Toasts } from '../../ui/overlays';
 
@@ -14,8 +14,10 @@ export function KitchenSink() {
     <section className="stack g24" aria-label="Components">
       <h2>Components</h2>
       <div className="cluster"><Button kind="primary">Send for approval</Button><Button>Request changes</Button><Button kind="quiet">Details</Button><Button kind="danger">Delete draft</Button><Button disabled>Continue when ready</Button><IconButton label="Close"><X aria-hidden /></IconButton></div>
-      <div className="cluster"><Badge>Neutral</Badge>{['Done', 'Needs attention', 'Suspended', 'Draft'].map((s) => <StatusBadge key={s} status={s} />)}<span className="kbd">Ctrl K</span><SourceChip docId="report-14" name="Inspection-report-14.pdf" page={3} /></div>
-      <div className="cards"><ActionCard icon={FolderInput} title="Organise my files" text="Sort, rename and move files in a folder." to="/dev" /></div>
+      <div className="cluster"><Badge>Neutral</Badge>{['Done', 'Needs attention', 'Suspended', 'Draft'].map((s) => <StatusBadge key={s} status={s} />)}<SourceChip docId="report-14" name="Inspection-report-14.pdf" page={3} /></div>
+      <div className="tiles"><StatTile label="Documents ready" value={24} note="2 still reading" to="/dev" /><StatTile label="Failing" value={1} tone="bad" pressed onClick={() => {}} /><StatTile label="Running now" value={0} /></div>
+      <EmptyState icon={FileText} action={<Button>One action</Button>}>One sentence about what is missing.</EmptyState>
+      <div><Popover label="Options" icon={SlidersHorizontal}><Switch label="Show completed" on={on} onChange={setOn} /></Popover></div>
       <Banner tone="ok" title="It worked"><p>Say what is true now.</p></Banner>
       <Banner tone="warn" title="Blocked by a rule" alert={false}><p>Say what was stopped and who can help.</p></Banner>
       <Banner tone="bad" title="Something went wrong" alert={false} actions={<Button>Try again</Button>}><p>Say what happened, then offer the fix.</p></Banner>

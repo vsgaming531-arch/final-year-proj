@@ -1,20 +1,15 @@
-import { Lock, Wifi } from 'lucide-react';
+import { Wifi } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { refreshAll, useAction, useApi } from '../../api/hooks';
+import { Navigate, useNavigate } from 'react-router';
+import { refreshAll, useAction, useApi, useQuery } from '../../api/hooks';
 import { messageOf } from '../../api/OrchestratorApi';
+import { MODELS } from '../../domain/models';
 import type { ModelChoice, ModelProgress } from '../../domain/types';
-import { startRun } from '../../state/chat';
-import { ActionError, Badge, Banner, Button, ProgressBar, Stepper, TextField, YesLine } from '../../ui/basics';
+import { ActionError, Badge, Banner, Button, ProgressBar, Stepper, TextField } from '../../ui/basics';
 import { FileButton } from '../../ui/files';
 
-const STEPS = ['Your account', 'Choose a model', 'Try a sample'];
-const MODELS: { id: ModelChoice; name: string; text: string; size?: string; recommended?: boolean }[] = [
-  { id: 'general', name: 'General assistant', text: 'Reads scans, answers questions and writes notes', size: '4.7 GB', recommended: true },
-  { id: 'light', name: 'Light assistant', text: 'For older computers. Gives shorter answers', size: '2.1 GB' },
-  { id: 'file', name: 'Use a file I already have', text: 'From a USB drive or a shared folder, with no internet needed' },
-];
-const SAMPLE_REQUEST = { text: 'Summarise this inspection report and list anything that needs action.', file: { docId: 'report-14', name: 'Inspection-report-14.pdf' } };
+const STEPS = ['Your account', 'Choose a model'];
+const MAX_NAME = 60;
 
 function DeskPicture() {
   const accent = { stroke: 'var(--accent)' };
@@ -30,21 +25,23 @@ function DeskPicture() {
 
 function AccountStep({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
+  const [workspace, setWorkspace] = useState('');
   const [password, setPassword] = useState('');
-  const [errors, setErrors] = useState<{ name?: string; password?: string }>({});
-  const create = useAction((api) => api.createAccount(name.trim(), password));
+  const [errors, setErrors] = useState<{ name?: string; workspace?: string; password?: string }>({});
+  const create = useAction((api) => api.createAccount({ name: name.trim(), workspace: workspace.trim(), password }));
   const submit = async () => {
-    const found = { name: name.trim() ? undefined : 'Enter your name to continue.', password: password.length < 10 ? 'Use at least 10 characters.' : undefined };
+    const found = { name: name.trim() ? undefined : 'Enter your name to continue.', workspace: workspace.trim() ? undefined : 'Give your workspace a name.', password: password.length < 10 ? 'Use at least 10 characters.' : undefined };
     setErrors(found);
-    if (!found.name && !found.password && (await create.go())) onDone();
+    if (!Object.values(found).some(Boolean) && (await create.go())) onDone();
   };
   return (
     <div className="halves" style={{ gap: '48px 80px', alignItems: 'center' }}>
       <form className="stack g24" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="stack g8"><h1>Welcome. Let’s set up your account.</h1><p className="muted">Your account stays on this computer. You don’t need an email address.</p></div>
-        <TextField label="Your name" autoComplete="name" value={name} error={errors.name} onChange={(e) => setName(e.target.value)} />
+        <TextField label="Your name" autoComplete="name" maxLength={MAX_NAME} value={name} error={errors.name} onChange={(e) => setName(e.target.value)} />
+        <TextField label="Workspace name" autoComplete="organization" maxLength={MAX_NAME} value={workspace} error={errors.workspace} help="Usually your team or department. It shows at the top of every screen." onChange={(e) => setWorkspace(e.target.value)} />
         <TextField label="Choose a password" type="password" autoComplete="new-password" placeholder="At least 10 characters" value={password} error={errors.password}
-          help="If you forget it, your administrator can set a new one. They can’t see this one." onChange={(e) => setPassword(e.target.value)} />
+          help="You need it to approve changes. Nobody else can see it." onChange={(e) => setPassword(e.target.value)} />
         <ActionError error={create.error} />
         <Button kind="primary" type="submit" className="start" busy={create.busy}>Create my account</Button>
       </form>
@@ -82,7 +79,7 @@ function ModelStep({ onDownloading, onDone }: { onDownloading: (on: boolean) => 
             <input type="radio" name="model" checked={choice === m.id} onChange={() => setChoice(m.id)} />
             <span className="grow"><b>{m.name}</b><span className="muted block">{m.text}</span></span>
             {m.recommended && <Badge>Recommended</Badge>}
-            {m.size && <span className="muted" style={{ width: 60, textAlign: 'right' }}>{m.size}</span>}
+            {m.sizeGB && <span className="muted" style={{ width: 60, textAlign: 'right' }}>{m.sizeGB} GB</span>}
           </label>
         ))}
       </fieldset>
@@ -94,15 +91,15 @@ function ModelStep({ onDownloading, onDone }: { onDownloading: (on: boolean) => 
         <>
           <div className="card stack" style={{ padding: 20 }}>
             <p className="cluster" role="status" style={{ justifyContent: 'space-between' }}><b>{fromFile ? 'Adding your model' : `Downloading ${name}`}</b></p>
-            <ProgressBar label={fromFile ? 'Adding the model' : 'Download progress'} part={progress.doneGB / progress.totalGB}
-              text={`${progress.doneGB.toFixed(1)} of ${progress.totalGB} GB, about ${progress.minutesLeft} minute${progress.minutesLeft === 1 ? '' : 's'} left. ${fromFile ? 'The file is copied on this computer, with no internet needed.' : 'This is the only time Orchestrator goes online, and nothing of yours is sent.'}`} />
+            <ProgressBar label={fromFile ? 'Adding the model' : 'Download progress'} part={progress.part}
+              text={fromFile ? `${Math.round(progress.part * 100)}% copied. The file is copied on this computer, with no internet needed.` : `${(progress.part * progress.totalGB).toFixed(1)} of ${progress.totalGB} GB. This is the only time Orchestrator goes online, and nothing of yours is sent.`} />
           </div>
           <Button kind="primary" className="start" disabled>Continue when ready</Button>
         </>
       )}
       {progress?.ready && (
         <>
-          <Banner tone="ok" title="Ready to use"><p>{name} is on this computer and has answered a test question. {fromFile ? 'You stayed offline.' : 'You are offline again.'}</p></Banner>
+          <Banner tone="ok" title="Your model is added"><p>{name} is in Settings, under Models. {fromFile ? 'You stayed offline.' : 'You are offline again.'}</p></Banner>
           <Button kind="primary" className="start" onClick={onDone}>Continue</Button>
         </>
       )}
@@ -110,28 +107,9 @@ function ModelStep({ onDownloading, onDone }: { onDownloading: (on: boolean) => 
   );
 }
 
-function SampleStep() {
-  const api = useApi();
-  const navigate = useNavigate();
-  return (
-    <div className="halves" style={{ gap: '48px 80px', alignItems: 'center' }}>
-      <div className="stack g24" style={{ alignItems: 'flex-start' }}>
-        <div className="stack g8"><h1>Try it on a sample report</h1><p className="muted">This is a made-up pump inspection. Orchestrator will read it and write a short note, so you can see how it works before you use your own files.</p></div>
-        <ul className="stack"><YesLine>You see each step as it happens</YesLine><YesLine>Every answer shows the page it came from</YesLine><YesLine>Nothing is saved until you choose Save</YesLine></ul>
-        <Button kind="primary" onClick={() => { void startRun(api, SAMPLE_REQUEST, 'new'); navigate('/chat'); }}>Summarise the sample</Button>
-        <p className="muted">Or <Link to="/" style={{ display: 'inline-block', padding: '11px 0' }}>skip this and go to Home</Link>.</p>
-      </div>
-      <div className="paper stack g16" style={{ padding: 36, maxWidth: 420, justifySelf: 'center', fontSize: 14 }}>
-        <div><p style={{ fontSize: 17, fontWeight: 600 }}>Sample inspection report</p><p>Pump house 2, cooling water line</p></div>
-        <div><p><b>Pump P-204</b></p><p>Bearing temperature 82 °C. Limit is 75 °C.</p><p>Oil level normal. No leaks seen.</p></div>
-        <div><p><b>Pump P-207</b></p><p>Coupling guard loose, two bolts missing.</p><p>Vibration within limits.</p></div>
-        <div><p><b>Remarks</b></p><p>Plan bearing change on P-204 before next run.</p></div>
-      </div>
-    </div>
-  );
-}
-
 export function Welcome() {
+  const navigate = useNavigate();
+  const account = useQuery((api) => api.session()).data;
   const [step, setStep] = useState(0);
   const [online, setOnline] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -141,17 +119,18 @@ export function Welcome() {
     if (!firstStep.current) main.current?.focus();
     firstStep.current = step === 0;
   }, [step]);
+  // Someone who already has an account has nothing to do here.
+  if (account && step === 0) return <Navigate to="/" replace />;
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header className="cluster" style={{ gap: '16px 48px', padding: '20px 40px', borderBottom: '1px solid var(--border)' }}>
         <p style={{ fontSize: 18, fontWeight: 600 }}>Orchestrator</p>
         <div style={{ margin: '0 auto' }}><Stepper label="Setup progress" steps={STEPS} current={step} /></div>
-        {online ? <Badge tone="warn"><Wifi aria-hidden />Online for this download</Badge> : <Badge tone="ok"><Lock aria-hidden />Offline - private</Badge>}
+        {online && <Badge tone="warn"><Wifi aria-hidden />Online for this download</Badge>}
       </header>
       <main id="main" ref={main} tabIndex={-1} style={{ flex: 1, display: 'grid', alignContent: 'center', width: '100%', maxWidth: 1080, margin: '0 auto', padding: '40px 32px' }}>
         {step === 0 && <AccountStep onDone={() => { refreshAll(); setStep(1); }} />}
-        {step === 1 && <ModelStep onDownloading={setOnline} onDone={() => setStep(2)} />}
-        {step === 2 && <SampleStep />}
+        {step === 1 && <ModelStep onDownloading={setOnline} onDone={() => { refreshAll(); navigate('/'); }} />}
       </main>
     </div>
   );

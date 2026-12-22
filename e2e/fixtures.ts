@@ -26,6 +26,8 @@ export async function openState(page: Page, name: string, theme?: 'Light' | 'Dar
   await page.goto('/dev');
   if (theme) await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: theme }).click();
   await page.getByRole('button', { name, exact: true }).click();
+  // The heading of this page must not be taken for the heading of the next one.
+  await expect(page.getByRole('heading', { name: 'Development states' })).toHaveCount(0);
   await settled(page, name);
 }
 /** Waits until the screen has finished loading, unless the state is one that never does. */
@@ -37,9 +39,28 @@ export async function settled(page: Page, name = '') {
   // The signed-in person arrives separately and decides what is shown.
   if (!name.startsWith('First run')) await expect(page.locator('.who .avatar')).toBeVisible();
 }
+/** Goes to an address without a refresh, because a refresh empties the app. */
+const moveTo = (page: Page, path: string) => page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, path);
+/** Loads the sample data with the /dev page, then opens a screen. */
+export async function openWithSamples(page: Page, path: string) {
+  await openState(page, 'Home: normal');
+  if (path !== '/') await moveTo(page, path);
+  await settled(page);
+}
+/** Sets up a new computer the way a person does. Nothing is loaded; the app ends on an empty Home. */
+export const ACCOUNT = { name: 'Test Person', workspace: 'Test Team' };
+export async function firstRun(page: Page) {
+  await expect(page).toHaveURL(/\/welcome$/);
+  await page.getByLabel('Your name').fill(ACCOUNT.name);
+  await page.getByLabel('Workspace name').fill(ACCOUNT.workspace);
+  await page.getByLabel('Choose a password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create my account' }).click();
+  await page.getByRole('button', { name: 'Download General assistant' }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await settled(page);
+}
 export async function signInAs(page: Page, role: string) {
-  // Stay in the same page: a refresh would reset the mock.
-  await page.evaluate(() => { history.pushState({}, '', '/dev'); dispatchEvent(new PopStateEvent('popstate', { state: {} })); });
+  await moveTo(page, '/dev');
   await page.getByRole('button', { name: role, exact: true }).click();
   await page.getByRole('button', { name: 'Go to Home' }).click();
   await settled(page);
