@@ -18,10 +18,10 @@ export function AccessRows({ editable }: { editable: boolean }) {
   };
   return (
     <>
-      {!!update.error && <div style={{ padding: '8px 16px' }}><ActionError error={update.error} /></div>}
+      {!!update.error && <div style={{ padding: '8px 24px' }}><ActionError error={update.error} /></div>}
       <Heading kind="folder" rules={rules.data} editable={editable} onAdd={() => setAdding('folder')} />
       {rules.data.map((r) => r.kind === 'folder' && (
-        <div key={r.id} style={{ padding: '12px 16px' }}>
+        <div key={r.id} style={{ padding: '12px 24px' }}>
           <div className="cluster">
             <h4 className="grow">{r.folder}{r.files !== undefined && <span className="muted small block" style={{ fontWeight: 400 }}>{plural(r.files, 'file')}</span>}</h4>
             {editable ? (
@@ -54,7 +54,7 @@ export function AccessRows({ editable }: { editable: boolean }) {
 function Heading({ kind, rules, editable, onAdd }: { kind: AccessRule['kind']; rules: AccessRule[]; editable: boolean; onAdd: () => void }) {
   const some = rules.some((r) => r.kind === kind);
   return (
-    <div className="cluster" style={{ padding: '8px 16px' }}>
+    <div className="cluster" style={{ padding: '8px 24px' }}>
       <div className="grow">
         <h3 className="muted" style={{ fontSize: 14 }}>{kind === 'folder' ? 'Folders' : 'Apps'}</h3>
         {!some && <p>{kind === 'folder' ? 'No folders yet, so agents only see files you give them.' : 'No apps yet, so agents can’t use any.'}</p>}

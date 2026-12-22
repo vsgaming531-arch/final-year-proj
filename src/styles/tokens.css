@@ -4,10 +4,62 @@
 --text:#24231F;--muted:#5E5C55;
 --accent:#0B5A6B;--accent-hover:#084654;--accent-soft:#E3EFF1;--on-accent:#FFFFFF;
 --green:#1F6B37;--green-soft:#E4F1E7;--amber:#7D4E00;--amber-soft:#FAEFD8;--red:#A12A20;--red-soft:#FAE8E5;
---scrim:rgba(36,35,31,.42);--float:0 8px 28px rgba(36,35,31,.12);--paper:#FFFFFF;--paper-ink:#33322D}
+--scrim:rgba(20,38,45,.42);--float:0 8px 28px rgba(36,35,31,.12);--paper:#FFFFFF;--paper-ink:#33322D}
 .orc[data-theme="dark"]{
 --bg:#1F1D1A;--surface:#292723;--sunken:#33302B;--border:#403C36;--field:#8E8A80;
 --text:#F0EEE8;--muted:#B9B5AB;
 --accent:#86C9D6;--accent-hover:#A3D8E2;--accent-soft:#233C42;--on-accent:#0D2A31;
 --green:#93CFA1;--green-soft:#26382A;--amber:#E8C072;--amber-soft:#3E321B;--red:#F2A79D;--red-soft:#472823;
---scrim:rgba(12,11,10,.6);--float:0 8px 28px rgba(0,0,0,.4);--paper:#EFEDE6;--paper-ink:#33322D}
+--scrim:rgba(5,11,14,.6);--float:0 8px 28px rgba(0,0,0,.4);--paper:#EFEDE6;--paper-ink:#33322D}
+
+/*
+ * Glass. scripts/contrast.mjs reads these values and fails the build when text on them is hard to read.
+ * --glow is the strength of the backdrop glows. The three --dim values change how bright the things behind a pane,
+ * a dialog and a small floating layer look through it. Without them, text over the brightest spot is too faint.
+ * --pane-fill is --glass and --dim-pane in one colour, for the main panel, which has no filter.
+ */
+.orc{
+--bd-base:#E7EEF0;--bd-glow-a:#BFDDE3;--bd-glow-b:#CBD2EE;--bd-glow-c:#F0E1C4;--glow:1;
+--glass:rgba(255,255,255,.58);--glass-strong:rgba(255,255,255,.74);
+--glass-edge:rgba(255,255,255,.85);--glass-line:rgba(20,40,48,.10);
+--glass-shadow:0 10px 30px rgba(20,40,48,.10),0 1px 2px rgba(20,40,48,.06);
+--g-text:#14262D;--g-muted:#47595F;--g-field:#63767D;--g-sunk:rgba(20,40,48,.06);--g-well:rgba(255,255,255,.60);--g-on:rgba(11,90,107,.11);--spark:#35B0C8;
+--face-1:#BFE3C6;--face-2:#BFDCF2;--face-3:#D8CEF1;--face-4:#F5DDA6;--face-5:#F6C6B9;--face-6:#B3E0DB;--face-eye:#22302F;
+--blur:18px;--blur-strong:28px;--saturate:1.4;--dim-pane:1;--dim-dialog:1.5;--dim-float:1.1;--pane-fill:var(--glass)}
+.orc[data-theme="dark"]{
+--bd-base:#0B1418;--bd-glow-a:#1B6F7F;--bd-glow-b:#34437F;--bd-glow-c:#6B5428;--glow:.45;
+--glass:rgba(255,255,255,.07);--glass-strong:rgba(255,255,255,.12);
+--glass-edge:rgba(255,255,255,.18);--glass-line:rgba(255,255,255,.10);
+--glass-shadow:0 12px 36px rgba(0,0,0,.40),0 1px 2px rgba(0,0,0,.30);
+--g-text:#EAF2F4;--g-muted:#B4C4C9;--g-field:#97ABB2;--g-sunk:rgba(255,255,255,.06);--g-well:rgba(0,0,0,.22);--g-on:rgba(134,201,214,.16);--spark:#C9F1F8;
+--face-1:#8DBB97;--face-2:#8AB0D0;--face-3:#A89BCE;--face-4:#C9AC6B;--face-5:#CF9182;--face-6:#7FB4AF;
+--dim-pane:.33;--dim-dialog:.3;--dim-float:.12;--pane-fill:rgba(26,26,26,.693)}
+
+/* The three recipes. A pane without blur still tints what is behind it, so it looks the same over the still backdrop. */
+.orc{
+--pane-tint:saturate(var(--saturate)) brightness(var(--dim-pane));
+--pane-filter:blur(var(--blur)) var(--pane-tint);
+--dialog-filter:blur(var(--blur-strong)) saturate(var(--saturate)) brightness(var(--dim-dialog));
+--float-filter:blur(var(--blur-strong)) saturate(var(--saturate)) brightness(var(--dim-float))}
+
+/*
+ * Solid surfaces with the same layout, for four cases: the Reduce transparency switch, the same wish set in the
+ * system, a browser without backdrop-filter, and a wish for more contrast. Keep the four lists the same.
+ */
+html.orc.solid[data-theme]{
+--glow:0;--bd-base:var(--bg);--glass:var(--surface);--glass-strong:var(--surface);--glass-edge:transparent;--glass-line:var(--border);
+--g-text:var(--text);--g-muted:var(--muted);--g-field:var(--field);--g-sunk:var(--sunken);--g-well:var(--surface);--g-on:var(--accent-soft);
+--pane-fill:var(--surface);--pane-tint:none;--pane-filter:none;--dialog-filter:none;--float-filter:none}
+@media (prefers-reduced-transparency:reduce){html.orc[data-theme]{
+--glow:0;--bd-base:var(--bg);--glass:var(--surface);--glass-strong:var(--surface);--glass-edge:transparent;--glass-line:var(--border);
+--g-text:var(--text);--g-muted:var(--muted);--g-field:var(--field);--g-sunk:var(--sunken);--g-well:var(--surface);--g-on:var(--accent-soft);
+--pane-fill:var(--surface);--pane-tint:none;--pane-filter:none;--dialog-filter:none;--float-filter:none}}
+@supports not (backdrop-filter:blur(1px)){html.orc[data-theme]{
+--glow:0;--bd-base:var(--bg);--glass:var(--surface);--glass-strong:var(--surface);--glass-edge:transparent;--glass-line:var(--border);
+--g-text:var(--text);--g-muted:var(--muted);--g-field:var(--field);--g-sunk:var(--sunken);--g-well:var(--surface);--g-on:var(--accent-soft);
+--pane-fill:var(--surface);--pane-tint:none;--pane-filter:none;--dialog-filter:none;--float-filter:none}}
+@media (prefers-contrast:more){html.orc[data-theme]{
+--glow:0;--bd-base:var(--bg);--glass:var(--surface);--glass-strong:var(--surface);--glass-edge:transparent;
+--g-text:var(--text);--g-muted:var(--muted);--g-sunk:var(--sunken);--g-well:var(--surface);--g-on:var(--accent-soft);
+--pane-fill:var(--surface);--pane-tint:none;--pane-filter:none;--dialog-filter:none;--float-filter:none;
+--glass-line:var(--muted);--g-field:var(--text)}}

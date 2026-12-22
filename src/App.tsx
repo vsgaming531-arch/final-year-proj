@@ -7,6 +7,7 @@ import { Chat } from './screens/chat/Chat';
 import { CreateAgent } from './screens/create-agent/CreateAgent';
 import { Documents } from './screens/documents/Documents';
 import { Home } from './screens/home/Home';
+import { Login } from './screens/login/Login';
 import { ReviewAgent } from './screens/review/ReviewAgent';
 import { Sessions } from './screens/sessions/Sessions';
 import { Settings } from './screens/settings/Settings';
@@ -19,7 +20,7 @@ import { Page, Shell } from './ui/Shell';
 const Dev = import.meta.env.DEV ? lazy(() => import('./screens/dev/Dev')) : null;
 
 function useTheme() {
-  const { theme, reduceMotion } = usePreferences();
+  const { theme, reduceMotion, reduceTransparency } = usePreferences();
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)');
@@ -30,7 +31,8 @@ function useTheme() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
     document.documentElement.classList.toggle('calm', reduceMotion);
-  }, [theme, systemDark, reduceMotion]);
+    document.documentElement.classList.toggle('solid', reduceTransparency);
+  }, [theme, systemDark, reduceMotion, reduceTransparency]);
 }
 
 function NotFound() {
@@ -46,23 +48,27 @@ function NotFound() {
 export function App() {
   useTheme();
   return (
-    <Routes>
-      <Route path="/welcome" element={<Welcome />} />
-      {Dev && <Route path="/dev" element={<Suspense><Dev /></Suspense>} />}
-      <Route element={<Shell />}>
-        <Route path="/" element={<Home />} />
-        <Route path="/chat" element={<Chat />} />
-        <Route path="/documents" element={<Documents />} />
-        <Route path="/agents" element={<Agents />} />
-        <Route path="/agents/new" element={<CreateAgent />} />
-        <Route path="/agents/:id/review" element={<ReviewAgent />} />
-        <Route path="/automations" element={<Automations />} />
-        <Route path="/sessions" element={<Sessions />} />
-        <Route path="/audit" element={<AuditLog />} />
-        <Route path="/privacy" element={<Navigate to="/audit" replace />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <>
+      <div className="orc-backdrop" aria-hidden />
+      <Routes>
+        <Route path="/welcome" element={<Welcome />} />
+        <Route path="/login" element={<Login />} />
+        {Dev && <Route path="/dev" element={<Suspense><Dev /></Suspense>} />}
+        <Route element={<Shell />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/chat" element={<Chat />} />
+          <Route path="/documents" element={<Documents />} />
+          <Route path="/agents" element={<Agents />} />
+          <Route path="/agents/new" element={<CreateAgent />} />
+          <Route path="/agents/:id/review" element={<ReviewAgent />} />
+          <Route path="/automations" element={<Automations />} />
+          <Route path="/sessions" element={<Sessions />} />
+          <Route path="/audit" element={<AuditLog />} />
+          <Route path="/privacy" element={<Navigate to="/audit" replace />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </>
   );
 }

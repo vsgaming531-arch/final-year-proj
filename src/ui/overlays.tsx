@@ -46,7 +46,7 @@ export function Dialog({ title, children, actions, onClose, alert, onSubmit, wid
   const id = useId();
   return createPortal(
     <div className="scrim" style={{ zIndex: 25 }}>
-      <div className="dialog" role={alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={`${id}-t`} aria-describedby={alert ? `${id}-d` : undefined} tabIndex={-1} style={wide ? { width: 'min(680px, calc(100% - 32px))' } : undefined} {...modal}>
+      <div className="dialog glass-raised" role={alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={`${id}-t`} aria-describedby={alert ? `${id}-d` : undefined} tabIndex={-1} style={wide ? { width: 'min(680px, calc(100% - 32px))' } : undefined} {...modal}>
         <form className="stack g16" noValidate onSubmit={(e) => { e.preventDefault(); onSubmit?.(); }}>
           <h2 id={`${id}-t`}>{title}</h2>
           <div id={`${id}-d`} className="stack g16">{children}</div>
@@ -120,7 +120,7 @@ export function Drawer({ title, badge, wide, children, onClose }: { title: strin
   const modal = useModal(onClose);
   return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={wide ? 'drawer wide' : 'drawer'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} {...modal}>
+      <div className={wide ? 'drawer glass-raised wide' : 'drawer glass-raised'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} {...modal}>
         <div className="cluster" style={{ padding: '20px 16px 16px 28px' }}>
           <h2 className="grow">{title}</h2>{badge}
           <IconButton label="Close" onClick={onClose}><X aria-hidden /></IconButton>
@@ -146,7 +146,7 @@ function ToastItem({ toast }: { toast: Toast }) {
     };
   }, [paused, toast.id]);
   return (
-    <div className="toast" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+    <div className="toast glass-raised" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
       <span>{toast.text}</span>
       {toast.undo && <Button kind="quiet" onClick={() => { hideToast(toast.id); toast.undo?.(); }}>Undo</Button>}
       <IconButton label="Dismiss" onClick={() => hideToast(toast.id)}><X aria-hidden /></IconButton>

@@ -30,6 +30,61 @@ async function testedDraft({ api }: Mock, folder: string, can: Draft['access'][n
   return draft;
 }
 
+describe('logging in and out', () => {
+  it('ends the session and keeps everything else', async () => {
+    const { api } = make();
+    const kept = async () => [(await api.listDocuments()).length, (await api.listAgents()).length, (await api.listAutomations()).length, (await api.settings()).people.length];
+    const before = await kept();
+    await api.logout();
+    await expect(api.session()).rejects.toMatchObject({ code: 'signed-out' });
+    await expect(api.logout()).rejects.toMatchObject({ code: 'signed-out' });
+    expect(await api.loginInfo()).toEqual({ workspace: 'Pump House Maintenance', name: undefined, lockedFor: undefined });
+    await api.login(PASSWORD, ' meena krishnan ');
+    expect(await kept()).toEqual(before);
+    expect((await api.audit({})).entries.slice(0, 2)).toMatchObject([{ what: 'Logged in', who: 'Meena Krishnan' }, { what: 'Logged out', who: 'Meena Krishnan' }]);
+  });
+  it('stops what is running, and records that under the person who started it', async () => {
+    const { api } = createMockApi({ latency: () => 0, tick: 60_000, state: sampleState() });
+    const id = (await api.listAutomations())[0]!.id;
+    const chat = collect(api.startRun({ text: 'Summarise the report.' }));
+    const automation = collect(api.runAutomationNow(id));
+    await new Promise((r) => setTimeout(r, 20));
+    await api.logout();
+    expect(last(await chat).type).toBe('cancelled');
+    expect(last(await automation).type).toBe('cancelled');
+    await api.login(PASSWORD, 'Arun Prakash');
+    const entries = (await api.audit({})).entries.slice(0, 3);
+    expect(entries.map((e) => [e.who, e.what.split(' ')[0]])).toEqual([['Arun Prakash', 'Logged'], ['Meena Krishnan', 'Logged'], ['Meena Krishnan', 'Stopped']]);
+  });
+  it('locks for 30 seconds after five wrong tries in a row', async () => {
+    let time = Date.now();
+    const { api } = createMockApi({ latency: () => 0, tick: 0, now: () => new Date(time), state: { ...sampleState(), currentUserId: '', password: PASSWORD } });
+    const wrong = () => expect(api.login('not-the-password', 'Meena Krishnan')).rejects;
+    for (let i = 0; i < 4; i++) await wrong().toMatchObject({ code: 'password', message: 'That password isn’t right. Try again.' });
+    // A right one in between starts the count again.
+    await api.login(PASSWORD, 'Meena Krishnan');
+    await api.logout();
+    for (let i = 0; i < 4; i++) await wrong().toMatchObject({ code: 'password' });
+    await wrong().toMatchObject({ code: 'locked', retryIn: 30 });
+    time += 12_000;
+    await expect(api.login(PASSWORD, 'Meena Krishnan')).rejects.toMatchObject({ code: 'locked', retryIn: 18 });
+    expect(await api.loginInfo()).toMatchObject({ lockedFor: 18 });
+    time += 18_000;
+    await api.login(PASSWORD, 'Meena Krishnan');
+    expect(await api.session()).toMatchObject({ user: { name: 'Meena Krishnan' } });
+  });
+  it('gives the same answer for a name nobody has', async () => {
+    const { api } = make();
+    await api.logout();
+    await expect(api.login(PASSWORD, 'Nobody')).rejects.toMatchObject({ code: 'password', message: 'That password isn’t right. Try again.' });
+  });
+  it('asks a computer without an account for the first run', async () => {
+    const { api } = fresh();
+    await expect(api.loginInfo()).rejects.toMatchObject({ code: 'no-account' });
+    await expect(api.login(PASSWORD)).rejects.toMatchObject({ code: 'no-account' });
+  });
+});
+
 describe('a fresh install', () => {
   const ACCOUNT = { name: 'Test Person', workspace: 'Test Team', password: 'a-very-long-password' };
   const setUp = async () => {

@@ -69,7 +69,7 @@ function SessionList({ sessions, filter, onFilter }: { sessions: Session[]; filt
       </div>
       <p className="muted" role="status">{describe(filter, view, shown.length)}</p>
       {shown.length > 0 ? (
-        <ul className="card list" aria-label="Sessions">{shown.map((s) => <SessionRow key={s.id} session={s} />)}</ul>
+        <ul className="glass-flat list" aria-label="Sessions">{shown.map((s) => <SessionRow key={s.id} session={s} />)}</ul>
       ) : filtering ? (
         <EmptyState icon={MessagesSquare} action={<Button onClick={() => onFilter({ agent: undefined, name: '' })}>Clear the filters</Button>}>No session matches these filters.</EmptyState>
       ) : filter.show === 'archived' ? (
@@ -96,7 +96,7 @@ function SessionRow({ session: s }: { session: Session }) {
   };
   return (
     <li className="row" style={{ minHeight: 72 }}>
-      <span className="grow"><span className="strong block">{s.title}</span><span className="muted small">{s.agent}, {s.place} · {formatAgo(s.at)}</span><ActionError error={change.error} /></span>
+      <span className="grow"><span className="strong block">{s.title}</span><span className="muted small">{s.agent}, {s.place}, {formatAgo(s.at)}</span><ActionError error={change.error} /></span>
       <StatusBadge status={s.archived ? 'Archived' : s.status} />
       <span className="actions">
         <LinkButton kind="quiet" to={`/chat?session=${s.id}`} aria-label={`Open ${s.title}`}>Open</LinkButton>

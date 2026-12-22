@@ -52,7 +52,7 @@ function ScopeDialog({ scope, onClose, onSave }: { scope?: string[]; onClose: ()
           {!all && (
             <>
               <TextField label="Filter by name" type="search" value={name} onChange={(e) => setName(e.target.value)} />
-              <div className="scroll" style={{ padding: '4px 16px' }} tabIndex={0} role="region" aria-label="Documents you can choose">
+              <div className="glass-flat scroll" style={{ padding: '4px 16px' }} tabIndex={0} role="region" aria-label="Documents you can choose">
                 {shown.map((d) => <Checkbox key={d.id} label={d.name} checked={picked.includes(d.id)} onChange={(on) => { setError(''); setPicked((p) => (on ? [...p, d.id] : p.filter((id) => id !== d.id))); }} />)}
                 {shown.length === 0 && <p className="muted" style={{ padding: '12px 0' }}>No document has that name.</p>}
               </div>

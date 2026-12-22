@@ -70,7 +70,7 @@ export function CreateAgent() {
                 : step === 2 ? <TestDraft draft={draft} passed={passed} onPassed={setPassed} onBack={() => go(1)} onNext={() => go(3)} />
                 : <Send draft={draft} onBack={() => go(2)} onSent={(name) => { setSentTo(name); document.getElementById('main')?.focus(); }} />}
             </div>
-            {advanced && <div className="narrow">{draft ? <AdvancedPanel info={draft.advanced} /> : <aside className="card" aria-label="Advanced" style={{ padding: 20 }}><h2 style={{ fontSize: 17 }}>Advanced</h2><p className="muted">The technical details show here once the draft is written.</p></aside>}</div>}
+            {advanced && <div className="narrow">{draft ? <AdvancedPanel info={draft.advanced} /> : <aside className="glass-flat pad" aria-label="Advanced"><h2 style={{ fontSize: 17 }}>Advanced</h2><p className="muted">The technical details show here once the draft is written.</p></aside>}</div>}
           </div>
         )}
     </Page>
@@ -113,8 +113,8 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
       <TextArea label={<span style={{ fontSize: 20, fontWeight: 600 }}>What should this agent do?</span>} help="Say what goes in, what should come out, and anything it must never do." value={description} onChange={(e) => setDescription(e.target.value)} style={{ height: 148, fontSize: 16, padding: '14px 16px' }} placeholder="For example: read a report and write a one-page note, with open problems first." />
       <section className="stack g8">
         <h2 style={{ fontSize: 16 }}>Examples you can start from</h2>
-        <ul className="card list">
-          {EXAMPLES.map((e) => <li key={e}><button type="button" className="doc-name" style={{ width: '100%', minHeight: 56, padding: '0 16px' }} onClick={() => setDescription(e)}><span className="grow">{e}</span><span className="accent-ink strong">Use this</span></button></li>)}
+        <ul className="glass-flat list">
+          {EXAMPLES.map((e) => <li key={e}><button type="button" className="doc-name" style={{ width: '100%', minHeight: 56, padding: '0 24px' }} onClick={() => setDescription(e)}><span className="grow">{e}</span><span className="accent-ink strong">Use this</span></button></li>)}
         </ul>
       </section>
       <section className="stack g8">
@@ -122,16 +122,16 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
         <p className="muted">It can only open the folders you tick. No agent can go online, whatever you tick here.</p>
         {rules.error ? <LoadError title="The folders couldn’t be opened" error={rules.error} retry={rules.retry} /> : !folders ? <Loading text="Opening the folders..." />
           : folders.length === 0 ? (
-          <div className="card cluster" style={{ padding: 16 }}>
+          <div className="glass-flat cluster" style={{ padding: 16 }}>
             <p className="grow" style={{ minWidth: 260 }}>No folders yet. Without one, the agent only sees files you give it.</p>
             {session && canAdminister(session.role) ? <Button onClick={() => setAdding(true)}><Plus aria-hidden />Add a folder</Button> : <p className="muted">Ask an administrator to add one.</p>}
           </div>
         ) : (
-          <ul className="card list">
+          <ul className="glass-flat list">
             {folders.map((f) => {
               const can = access.find((a) => a.folder === f.folder)?.can;
               return (
-                <li key={f.id} style={{ padding: '6px 16px' }}>
+                <li key={f.id} style={{ padding: '6px 24px' }}>
                   <div className="cluster"><div className="grow"><Checkbox label={f.folder} checked={!!can} onChange={(on) => setCan(f.folder, on ? ['look'] : null)} /></div>
                     {f.sensitivity === 'Confidential' && <Badge tone="warn">Confidential</Badge>}{f.files !== undefined && <span className="muted small">{plural(f.files, 'file')}</span>}</div>
                   {can && (
@@ -150,7 +150,7 @@ function Describe({ draft, onDraft }: { draft: Draft | null; onDraft: (d: Draft)
         )}
         {adding && <AddAccess kind="folder" onClose={() => setAdding(false)} />}
       </section>
-      <section className="card cluster" style={{ padding: 20 }}>
+      <section className="glass-flat cluster pad">
         <div className="grow" style={{ minWidth: 260 }}><h2 style={{ fontSize: 16 }}>Import a skill file</h2><p className="muted">An imported skill starts as a draft. It must pass the tests and be approved like any other agent.</p></div>
         <FileButton accept=".md,.yaml,.yml,.zip,.skill" onFiles={([f]) => void write(f!.name)}><FileUp aria-hidden />Import a skill file</FileButton>
       </section>
@@ -204,10 +204,10 @@ function ReviewDraft({ draft, onSaved, onBack, onNext }: { draft: Draft; onSaved
   return (
     <div className="stack g24">
       <p>Orchestrator wrote this draft from your description. Check each part and change anything that isn’t right. <b>Nothing runs yet.</b></p>
-      <div className="card" style={{ display: 'flex', flexWrap: 'wrap', overflow: 'hidden' }}>
-        <ul className="stack g4" style={{ flex: '1 1 260px', padding: 12, borderRight: '1px solid var(--border)' }}>
+      <div className="glass-flat" style={{ display: 'flex', flexWrap: 'wrap', overflow: 'hidden' }}>
+        <ul className="stack g4" style={{ flex: '1 1 260px', padding: 12, borderRight: '1px solid var(--glass-line)' }}>
           {parts.map((p, i) => (
-            <li key={p.name} className="line" style={{ gap: 0, alignItems: 'center', borderRadius: 8, paddingLeft: 12, background: part === i ? 'var(--accent-soft)' : undefined }}>
+            <li key={p.name} className="line" style={{ gap: 0, alignItems: 'center', borderRadius: 10, paddingLeft: 12, background: part === i ? 'var(--g-on)' : undefined }}>
               <Checkbox hideLabel label={`${p.name}: checked`} checked={checked[i]!} onChange={(on) => setChecked((c) => c.map((x, j) => (j === i ? on : x)))} />
               <button type="button" className="doc-name" style={{ padding: 8, minHeight: 56 }} aria-pressed={part === i} onClick={() => setPart(i)}><span><span className="block strong">{p.name}</span><span className="muted small">{p.note}</span></span></button>
             </li>
@@ -262,7 +262,7 @@ function TestDraft({ draft, passed, onPassed, onBack, onNext }: { draft: Draft; 
       </div>
       {error && <Banner tone="bad" title="The test couldn’t finish"><p>{error}</p></Banner>}
       {(running || results.length > 0) && (
-        <ul className="card list" aria-label="Test steps">
+        <ul className="glass-flat list" aria-label="Test steps">
           {results.map((r) => <TestRow key={r.name} result={r} />)}
           {running && <li className="row"><Loading text={`${running}...`} /></li>}
         </ul>
@@ -306,7 +306,7 @@ function Send({ draft, onBack, onSent }: { draft: Draft; onBack: () => void; onS
             ? <Banner tone="warn" title="Not enough approvers" alert={false}><p>This agent needs {draft.requiredApprovers} approvers, and {approvers.length === 0 ? 'nobody else' : 'only one other person'} here can approve it. Ask an administrator to add another.</p></Banner>
             : <Note>You built this agent, so you can’t approve it yourself. Someone else always checks first.</Note>}
         </div>
-        <section className="card stack" style={{ padding: 20 }}><h2 style={{ fontSize: 17 }}>{approver ? firstName(approver.name) : 'The approver'} will see</h2><p><b>{draft.name}</b><span className="block">{draft.job}</span></p><PermissionList access={draft.access} /></section>
+        <section className="glass-flat stack pad"><h2 style={{ fontSize: 17 }}>{approver ? firstName(approver.name) : 'The approver'} will see</h2><p><b>{draft.name}</b><span className="block">{draft.job}</span></p><PermissionList access={draft.access} /></section>
       </div>
       <ActionError error={send.error} />
       <Footer note={`Nothing goes live until ${approver ? firstName(approver.name) : 'someone'} approves${two ? ' and a second person agrees' : ''}.`}>

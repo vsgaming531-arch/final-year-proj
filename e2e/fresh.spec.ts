@@ -39,7 +39,7 @@ for (const theme of ['light', 'dark'] as const) {
       const main = page.getByRole('main');
       await expect(main, where).toContainText(s.says);
       if (s.action) await expect(main.getByRole(s.role!, { name: s.action }), where).toHaveCount(1);
-      await expect(page.getByRole('banner')).toContainText(ACCOUNT.workspace);
+      await expect(page.getByRole('navigation', { name: 'Main' })).toContainText(ACCOUNT.workspace);
       expect(await words(page), where).not.toMatch(SAMPLE);
       await check(page, where);
     }

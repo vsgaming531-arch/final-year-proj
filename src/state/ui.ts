@@ -6,8 +6,13 @@ export type ThemeChoice = 'light' | 'dark' | 'system';
 interface Preferences {
   theme: ThemeChoice;
   reduceMotion: boolean;
+  reduceTransparency: boolean;
+  /** Left out until the person chooses, so the width of the window decides. */
+  sidebar?: 'shown' | 'hidden';
   setTheme: (theme: ThemeChoice) => void;
   setReduceMotion: (on: boolean) => void;
+  setReduceTransparency: (on: boolean) => void;
+  setSidebar: (sidebar: 'shown' | 'hidden') => void;
 }
 /** Kept between visits. */
 export const usePreferences = create<Preferences>()(
@@ -15,8 +20,11 @@ export const usePreferences = create<Preferences>()(
     (set) => ({
       theme: 'light',
       reduceMotion: false,
+      reduceTransparency: false,
       setTheme: (theme) => set({ theme }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
+      setReduceTransparency: (reduceTransparency) => set({ reduceTransparency }),
+      setSidebar: (sidebar) => set({ sidebar }),
     }),
     { name: 'orchestrator-preferences' },
   ),

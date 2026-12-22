@@ -46,10 +46,10 @@ function AttachDialog({ onPick, onClose }: { onPick: (file: Attachment) => void;
       <p className="muted">A file from this computer is saved to Documents too, unless this is turned off in Settings.</p>
       {error && <p className="field-error" role="alert">{error}</p>}
       {docs.data ? (
-        <ul className="card list" style={{ maxHeight: 360, overflowY: 'auto' }}>
+        <ul className="glass-flat list" style={{ maxHeight: 360, overflowY: 'auto' }}>
           {docs.data.filter((d) => d.status !== 'locked' && d.status !== 'duplicate').map((d) => (
             <li key={d.id}>
-              <button type="button" className="doc-name" style={{ width: '100%', minHeight: 56, padding: '0 16px' }} onClick={() => onPick({ docId: d.id, name: d.name })}>
+              <button type="button" className="doc-name" style={{ width: '100%', minHeight: 56, padding: '0 24px' }} onClick={() => onPick({ docId: d.id, name: d.name })}>
                 <span className="grow cut strong">{d.name}</span>{d.pageCount && <span className="muted small">{plural(d.pageCount, 'page')}</span>}
               </button>
             </li>
@@ -85,7 +85,7 @@ export function Composer({ label, showLabel, placeholder, send, text, onText, fi
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (ready) onSend(); }}>
       {showLabel && <label className="label" htmlFor={id}>{label}</label>}
-      <div className="composer" style={large ? { flexWrap: 'wrap', padding: 12 } : undefined}>
+      <div className="composer glass-raised" style={large ? { flexWrap: 'wrap' } : undefined}>
         {large ? <>{box}{attach}</> : <>{attach}{box}</>}
         {file && (
           <span className="badge" style={{ minHeight: 44 }}>

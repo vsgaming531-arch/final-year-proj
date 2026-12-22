@@ -1,5 +1,5 @@
-import { ArrowRight, FolderOpen, Minus, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { FolderOpen, Minus, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { refreshAll, useAction, useApi, useQuery, useSession } from '../../api/hooks';
 import type { Review, Risk } from '../../domain/types';
@@ -19,7 +19,6 @@ export function ReviewAgent() {
   const { id = '' } = useParams();
   const review = useQuery((api) => api.getReview(id), id);
   const [advanced, setAdvanced] = useState(false);
-  const workspace = useSession().data?.workspace;
   const r = review.data;
   if (!r) {
     return (
@@ -37,21 +36,12 @@ export function ReviewAgent() {
         <div className="grow"><h1>Review: {r.agentName}{auto && ', running on its own'}</h1><p className="muted" style={{ marginTop: 4 }}>{auto ? 'Asked for' : 'Built'} by {r.builder.name}. Sent {whenInSentence(r.sentAt)}.</p></div>
         <div className="cluster" style={{ minHeight: 44 }}>{badge}<Switch label="Advanced" on={advanced} onChange={setAdvanced} /></div>
       </div>
-      {r.status === 'live' && (
-        auto ? (
-          <Banner tone="ok" title="Approved to run on its own" actions={<LinkButton kind="primary" to="/automations">Go to Automations</LinkButton>}>
-            <p>Automations can start {r.agentName} at set times now. You can pause them all with the scheduler switch in Automations.</p>
-          </Banner>
-        ) : <Banner tone="ok" title="Approved and live" actions={<LinkButton kind="primary" to="/agents">Go to Agents</LinkButton>}>
-          <p>Everyone in {workspace} can run {r.agentName} now. {firstName(r.builder.name)} sees it in Agents. If something goes wrong, open the agent and go back to an earlier version.</p>
-        </Banner>
-      )}
       {r.status === 'changes requested' && <Banner tone="warn" title="Changes requested" alert={false} actions={<LinkButton to="/agents">Go to Agents</LinkButton>}><p>{firstName(r.builder.name)} sees your note {auto ? 'when choosing this agent for an automation. It can’t run on its own' : 'in Agents. Nothing went live'}.</p></Banner>}
       <div className="cols">
-        <div className="wide stack g24"><Changes review={r} /><Tests review={r} /></div>
+        <div className="wide stack g24"><PermissionSheet key={r.id} review={r} /><Changes review={r} /><Tests review={r} /></div>
         <div className="narrow stack g24">
           <Decision review={r} />
-          <section className="card pad stack">
+          <section className="glass-flat pad stack">
             <h2>What this approval covers</h2>
             <p>{auto ? 'Automations may start this agent with nobody at the computer. They can look at and change files in its approved folders. They can’t run programs or change system settings.' : 'This exact agent, model and tool versions. A change to any of them needs a new review.'}</p>
           </section>
@@ -62,35 +52,66 @@ export function ReviewAgent() {
   );
 }
 
+/** The permit the approver signs. Once it is live, its heading says so, and signing it here plays the seal once. */
+function PermissionSheet({ review: r }: { review: Review }) {
+  const workspace = useSession().data?.workspace;
+  const live = r.status === 'live';
+  const [openedLive] = useState(live);
+  const signed = live && !openedLive;
+  const sheet = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (signed) sheet.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [signed]);
+  const auto = r.about === 'automatic runs';
+  return (
+    <section ref={sheet} className={signed ? 'glass-raised permit sealing' : 'glass-raised permit'} aria-labelledby="permit">
+      <div className="permit-tag"><Badge tone={RISK[r.risk].tone}>{r.risk} risk</Badge></div>
+      <div className="permit-head" role="status">
+        {live && (
+          <svg className="seal" viewBox="0 0 40 40" aria-hidden>
+            <circle cx="20" cy="20" r="18.5" pathLength={1} strokeWidth="1.5" transform="rotate(-90 20 20)" />
+            <path d="M12.5 20.5l5.2 5.2 10-11" pathLength={1} strokeWidth="2.5" />
+          </svg>
+        )}
+        <div className="stack grow">
+          <h2 id="permit">{!live ? r.agentName : auto ? 'Approved to run on its own' : 'Approved and live'}</h2>
+          {live && (auto
+            ? <p>Automations can start {r.agentName} at set times now. You can pause them all with the scheduler switch in Automations.</p>
+            : <p>Everyone in {workspace} can run {r.agentName} now. {firstName(r.builder.name)} sees it in Agents. If something goes wrong, open the agent and go back to an earlier version.</p>)}
+          {live && <LinkButton kind="primary" className="start" to={auto ? '/automations' : '/agents'}>{auto ? 'Go to Automations' : 'Go to Agents'}</LinkButton>}
+        </div>
+      </div>
+      <h3>Permission changes</h3>
+      {r.isNew && r.permissionChanges.length > 0 && <p className="muted">This agent is new, so all of its access is new.</p>}
+      {r.permissionChanges.length === 0 ? <p className="muted">Nothing changes. It keeps the access it already has.</p> : (
+        <ul className="list">
+          {r.permissionChanges.map((c) => {
+            const added = c.change === 'added';
+            return (
+              <li key={`${c.folder}-${c.permission}`} className="row">
+                {added ? <Plus aria-hidden className="warn-ink" /> : <Minus aria-hidden className="ok-ink" />}
+                <span className="grow">{added ? `Can now ${permissionIn(c.permission, c.folder)}. It could not before.` : `Can no longer ${permissionIn(c.permission, c.folder)}. It could before.`}</span>
+                <b className={added ? 'warn-ink' : 'ok-ink'}>{added ? 'Added' : 'Removed'}</b>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Changes({ review: r }: { review: Review }) {
   return (
     <>
-      <section className="card pad stack">
+      <section className="glass-flat pad stack">
         <h2>What changed</h2>
-        <ul className="stack g8">{r.summary.map((s) => <li className="line" key={s}><ArrowRight aria-hidden className="accent-ink" /><span>{s}</span></li>)}</ul>
+        <ul className="bullets stack g8">{r.summary.map((s) => <li key={s}>{s}</li>)}</ul>
         {r.note && <p className="rule"><span className="muted">{firstName(r.builder.name)} wrote:</span> {r.note}</p>}
       </section>
       <section className="stack g8">
-        <h2>Permission changes</h2>
-        {r.isNew && r.permissionChanges.length > 0 && <p className="muted">This agent is new, so all of its access is new.</p>}
-        {r.permissionChanges.length === 0 ? <p className="muted">Nothing changes. It keeps the access it already has.</p> : (
-          <ul className="card list clip">
-            {r.permissionChanges.map((c) => {
-              const added = c.change === 'added';
-              return (
-                <li key={`${c.folder}-${c.permission}`} className={`row ${added ? 'added' : 'removed'}`}>
-                  {added ? <Plus aria-hidden className="warn-ink" /> : <Minus aria-hidden className="ok-ink" />}
-                  <span className="grow">{added ? `Can now ${permissionIn(c.permission, c.folder)}. It could not before.` : `Can no longer ${permissionIn(c.permission, c.folder)}. It could before.`}</span>
-                  <b className={added ? 'warn-ink' : 'ok-ink'}>{added ? 'Added' : 'Removed'}</b>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-      <section className="stack g8">
         <h2>What this will touch</h2>
-        <ul className="card list">
+        <ul className="glass-flat list">
           {r.touches.map((t) => <li className="row" key={t}><FolderOpen aria-hidden className="muted" />{t}</li>)}
           {r.touches.length === 0 && <li className="row muted">No folders. It only sees files a person gives it.</li>}
         </ul>
@@ -99,7 +120,7 @@ function Changes({ review: r }: { review: Review }) {
   );
 }
 function Tests({ review: r }: { review: Review }) {
-  return <section className="stack g8"><h2>Test results</h2><ul className="card list">{r.tests.map((t) => <TestRow key={t.name} result={t} />)}</ul></section>;
+  return <section className="stack g8"><h2>Test results</h2><ul className="glass-flat list">{r.tests.map((t) => <TestRow key={t.name} result={t} />)}</ul></section>;
 }
 
 function Decision({ review: r }: { review: Review }) {
@@ -145,9 +166,9 @@ function Decision({ review: r }: { review: Review }) {
     }
   }
   return (
-    <section className="card pad stack">
+    <section className="glass-flat pad stack">
       <h2>{choice ? 'Your decision' : 'Risk'}</h2>
-      <div className="cluster"><Badge tone={RISK[r.risk].tone}>{r.risk} risk</Badge>{r.requiredApprovers > 1 && <Badge>{approved} of {r.requiredApprovers} approved</Badge>}</div>
+      {r.requiredApprovers > 1 && <div className="cluster"><Badge>{approved} of {r.requiredApprovers} approved</Badge></div>}
       <p>{RISK[r.risk].text}{r.requiredApprovers > 1 && approved > 0 && ` Approved so far by ${r.approvals.map((a) => a.name).join(' and ')}.`}</p>
       {choice}
       {approving && (

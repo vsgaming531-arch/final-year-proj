@@ -22,7 +22,7 @@ export function Worktrees() {
       {worktrees.error ? <LoadError title="The worktrees couldn’t be opened" error={worktrees.error} retry={worktrees.retry} />
         : !worktrees.data ? <><Loading text="Opening the worktrees..." /><SkeletonRows rows={3} /></>
         : worktrees.data.length === 0 ? <EmptyState icon={Layers} action={<LinkButton to="/chat">Start a chat</LinkButton>}>No worktrees. When an agent tries changes safely, they appear here.</EmptyState>
-        : <ul className="card list" aria-label="Worktrees">{worktrees.data.map((w) => <WorktreeRow key={w.id} worktree={w} onReview={() => review(w.id)} />)}</ul>}
+        : <ul className="glass-flat list" aria-label="Worktrees">{worktrees.data.map((w) => <WorktreeRow key={w.id} worktree={w} onReview={() => review(w.id)} />)}</ul>}
       {reviewed && <ReviewDrawer worktree={reviewed} onClose={() => review()} />}
     </div>
   );
@@ -31,7 +31,7 @@ export function Worktrees() {
 function WorktreeRow({ worktree: w, onReview }: { worktree: Worktree; onReview: () => void }) {
   return (
     <li className="row wraps" style={{ minHeight: 72 }}>
-      <span className="grow"><span className="strong block">{w.name}</span><span className="muted small">{w.agent}, {w.folder} · {w.filesChanged ? `${plural(w.filesChanged, 'file')} changed` : 'no files changed'}</span></span>
+      <span className="grow"><span className="strong block">{w.name}</span><span className="muted small">{w.agent}, {w.folder}, {w.filesChanged ? `${plural(w.filesChanged, 'file')} changed` : 'no files changed'}</span></span>
       <State worktree={w} />
       <span className="actions">
         {w.filesChanged > 0 && <Button kind="quiet" aria-label={`Review changes in ${w.name}`} onClick={onReview}>Review changes</Button>}

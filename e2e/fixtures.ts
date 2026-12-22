@@ -37,10 +37,10 @@ export async function settled(page: Page, name = '') {
   await expect(page.getByRole('status').filter({ hasText: /^(Opening|Checking|Looking)/ })).toHaveCount(0);
   if (name.startsWith('Chat') && !/working|empty/.test(name)) await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   // The signed-in person arrives separately and decides what is shown.
-  if (!name.startsWith('First run')) await expect(page.locator('.who .avatar')).toBeVisible();
+  if (!/^(First run|Log in)/.test(name)) await expect(page.locator('.who .avatar')).toBeVisible();
 }
 /** Goes to an address without a refresh, because a refresh empties the app. */
-const moveTo = (page: Page, path: string) => page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, path);
+export const moveTo = (page: Page, path: string) => page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, path);
 /** Loads the sample data with the /dev page, then opens a screen. */
 export async function openWithSamples(page: Page, path: string) {
   await openState(page, 'Home: normal');
@@ -58,6 +58,13 @@ export async function firstRun(page: Page) {
   await page.getByRole('button', { name: 'Download General assistant' }).click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await settled(page);
+}
+/** Logs out with the user menu. Nothing may be running. */
+export async function logOut(page: Page) {
+  await page.locator('.who').click();
+  await page.getByRole('menuitem', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByLabel(/^(Your name|Password)$/).first()).toBeFocused();
 }
 export async function signInAs(page: Page, role: string) {
   await moveTo(page, '/dev');

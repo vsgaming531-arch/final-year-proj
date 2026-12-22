@@ -15,7 +15,7 @@ function Section({ id, title, text, action, children }: { id: string; title: str
   return (
     <section className="setting" aria-labelledby={id}>
       <div className="about"><h2 id={id} tabIndex={-1}>{title}</h2><p className="muted">{text}</p>{action && <div style={{ marginTop: 12 }}>{action}</div>}</div>
-      <div className="card list">{children}</div>
+      <div className="glass-flat list">{children}</div>
     </section>
   );
 }
@@ -24,7 +24,7 @@ export function Settings() {
   const settings = useQuery((api) => api.settings());
   const session = useSession().data;
   const change = useAction((api, c: SettingsChange) => api.changeSettings(c));
-  const { theme, setTheme, reduceMotion, setReduceMotion } = usePreferences();
+  const { theme, setTheme, reduceMotion, setReduceMotion, reduceTransparency, setReduceTransparency } = usePreferences();
   const [advanced, setAdvanced] = useState(false);
   const [adding, setAdding] = useState(false);
   const [emptying, setEmptying] = useState(false);
@@ -87,6 +87,7 @@ export function Settings() {
             <div className="row" style={{ minHeight: 68 }}><span className="grow strong">Theme</span>
               <Segmented<ThemeChoice> label="Theme" value={theme} onChange={setTheme} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div>
             <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Reduce motion</span><span className="muted small">Turns off fades and slides</span></span><Switch hideLabel label="Reduce motion" on={reduceMotion} onChange={setReduceMotion} /></div>
+            <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Reduce transparency</span><span className="muted small">Makes every panel solid</span></span><Switch hideLabel label="Reduce transparency" on={reduceTransparency} onChange={setReduceTransparency} /></div>
           </Section>
           <Section id="storage" title="Storage" text="Files that agents remove go to the recycle folder first.">
             <div className="row" style={{ minHeight: 64 }}><span className="grow"><span className="strong block">Recycle folder</span><span className="muted small">{s.storage.recycleFiles === 0 ? 'Empty' : `${s.storage.recycleSize}, ${plural(s.storage.recycleFiles, 'file')}`}</span></span>

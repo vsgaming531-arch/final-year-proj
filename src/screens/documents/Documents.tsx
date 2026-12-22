@@ -84,8 +84,8 @@ export function Documents() {
             {status === 'removed' ? <Removed name={name} /> : shown.length === 0 ? <EmptyState icon={SearchX} action={<Button onClick={clear}>Show all documents</Button>}>No document matches these filters.</EmptyState> : (
               <div className="cols">
                 <div className="wide">
-                  <ul className={layout === 'list' ? 'card list clip' : 'gallery'} aria-label="Your documents">
-                    {shown.map((d) => <DocItem key={d.id} doc={d} layout={layout} selected={d === selected} onSelect={() => select(d)} />)}
+                  <ul className={layout === 'list' ? 'glass-flat list' : 'glass-flat ledger gallery'} aria-label="Your documents">
+                    {shown.map((d) => <DocItem key={d.id} doc={d} selected={d === selected} onSelect={() => select(d)} />)}
                   </ul>
                 </div>
                 {selected && <DocumentDetail key={selected.id} doc={selected} page={page} original={all.find((d) => d.id === selected.duplicateOf)} />}
@@ -101,7 +101,7 @@ function Summary({ stats: s }: { stats: StorageStats }) {
   const parts = [
     `${plural(s.ready, 'document')} ready`, s.reading && `${s.reading} reading`, s.attention && `${s.attention} need${s.attention === 1 ? 's' : ''} attention`, s.locked && `${s.locked} locked`, `${formatMB(s.sizeMB)} on this computer`,
   ].filter(Boolean);
-  return <p className="cluster" style={{ gap: 8 }}><HardDrive aria-hidden className="muted" /><span>{parts.join(' · ')}</span></p>;
+  return <p className="cluster summary"><HardDrive aria-hidden className="muted" /><span>{parts.join(', ')}</span></p>;
 }
 
 function useDrop(onFiles: (files: File[]) => void) {
@@ -123,7 +123,7 @@ function useDrop(onFiles: (files: File[]) => void) {
 function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
   const { over, handlers } = useDrop(onFiles);
   return (
-    <div className={over ? 'drop over' : 'drop'} {...handlers}>
+    <div className={over ? 'glass-flat drop over' : 'glass-flat drop'} {...handlers}>
       <Upload aria-hidden className="accent-ink" />
       <p className="grow"><b>Drop files here to add them.</b><span className="muted block">Scans, photos, PDF, Word or Excel. They are read on this computer and stay on it.</span></p>
       <FileButton multiple accept={DOCUMENT_TYPES} onFiles={onFiles}>Choose files</FileButton>
@@ -133,7 +133,7 @@ function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
 function EmptyDocuments({ onFiles }: { onFiles: (files: File[]) => void }) {
   const { over, handlers } = useDrop(onFiles);
   return (
-    <div className={over ? 'drop over' : 'drop'} style={{ flex: 1, maxHeight: 440, flexDirection: 'column', justifyContent: 'center', textAlign: 'center', padding: 40 }} {...handlers}>
+    <div className={over ? 'glass-flat drop over' : 'glass-flat drop'} style={{ flex: 1, maxHeight: 440, flexDirection: 'column', justifyContent: 'center', textAlign: 'center', padding: 40 }} {...handlers}>
       <Upload aria-hidden className="accent-ink" style={{ width: 32, height: 32 }} />
       <h2>Drop your first document here</h2>
       <p className="muted" style={{ maxWidth: 460 }}>Scans, photos, PDF, Word and Excel files all work. They are read on this computer and stay on it. When a file says Ready, you can ask questions about it.</p>
@@ -142,11 +142,11 @@ function EmptyDocuments({ onFiles }: { onFiles: (files: File[]) => void }) {
   );
 }
 
-function DocItem({ doc, layout, selected, onSelect }: { doc: Doc; layout: 'list' | 'grid'; selected: boolean; onSelect: () => void }) {
+function DocItem({ doc, selected, onSelect }: { doc: Doc; selected: boolean; onSelect: () => void }) {
   const status = STATUS[doc.status];
   const part = partDone(doc);
   return (
-    <li className={`doc-line doc-row${layout === 'grid' ? ' card' : ''}${selected ? ' on' : ''}`}>
+    <li className={`doc-line doc-row${selected ? ' on' : ''}`}>
       <div className="cluster">
         <button type="button" className="doc-name" style={{ minWidth: 200 }} aria-pressed={selected} onClick={onSelect}>
           <FileText aria-hidden className="muted" />
@@ -169,7 +169,7 @@ function Removed({ name }: { name: string }) {
   return (
     <>
       <ActionError error={restore.error} />
-      <ul className="card list" aria-label="Removed documents">
+      <ul className="glass-flat list" aria-label="Removed documents">
         {shown.map((d) => (
           <li className="row" key={d.id} style={{ minHeight: 64 }}>
             <FileText aria-hidden className="muted" />

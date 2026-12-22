@@ -14,7 +14,8 @@ test('first run makes one administrator and ends on an empty Home', async ({ pag
   await expect(page.getByText(/^\d\.\d of 4\.7 GB\. This is the only time Orchestrator goes online/)).toBeVisible();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
-  await expect(page.getByRole('banner')).toContainText('Test Team');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Test Team');
+  await expect(page.getByRole('banner')).toHaveCount(0);
   await expect(page.locator('.who')).toContainText('Test Person');
   await expect(page.locator('.who')).toContainText('Administrator');
   // The account is there now, so the first run can't be done twice.
@@ -30,7 +31,7 @@ test('work a person adds shows up, and nothing is made up', async ({ page }) => 
   await firstRun(page);
   const nav = async (name: string) => {
     await page.getByRole('link', { name, exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name === 'Chat' ? 'Start a new chat' : name);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText({ Chat: 'Start a new chat', Agents: 'Your agents' }[name] ?? name);
   };
   // Folder access is needed before an agent can open a folder.
   await nav('Settings');
@@ -58,7 +59,7 @@ test('work a person adds shows up, and nothing is made up', async ({ page }) => 
   await expect(page.getByRole('alert')).toContainText('isn’t connected yet. Nothing was run, and your draft is saved.');
   await expect(page.getByRole('button', { name: 'Continue to approval' })).toBeDisabled();
   await nav('Agents');
-  await expect(page.getByRole('list', { name: 'Your agents' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Your agents' }).getByRole('button')).toHaveCount(1);
 
   await nav('Automations');
   await page.getByRole('button', { name: 'New automation' }).click();
@@ -180,7 +181,7 @@ test('create an agent, then approve it as another person', async ({ page }) => {
   await signInAs(page, 'Engineer');
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await expect(page.locator('main')).toContainText('Shift handover writer');
-  await page.getByRole('link', { name: 'Open Shift handover writer' }).click();
+  await page.getByRole('button', { name: /^Shift handover writer/ }).click();
   await expect(page.getByRole('dialog', { name: 'Shift handover writer' })).toContainText('Live');
 });
 
@@ -241,7 +242,7 @@ test('suggestions appear on an agent as a draft', async ({ page }) => {
   await openWithSamples(page, '/settings');
   await page.getByRole('switch', { name: 'Let agents suggest better instructions' }).click();
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
-  await page.getByRole('link', { name: 'Open Scan summariser' }).click();
+  await page.getByRole('button', { name: /^Scan summariser/ }).click();
   await page.getByRole('button', { name: 'Look at the draft' }).click();
   await expect(page.getByRole('heading', { name: 'Scan summariser', level: 1 })).toBeVisible();
   await expect(page.getByText('Nothing runs yet.')).toBeVisible();
@@ -555,6 +556,6 @@ test('reduce motion turns off animation', async ({ page }) => {
   await openWithSamples(page, '/settings');
   await page.getByRole('switch', { name: 'Reduce motion' }).click();
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
-  await page.getByRole('link', { name: 'Open Scan summariser' }).click();
+  await page.getByRole('button', { name: /^Scan summariser/ }).click();
   expect(await page.locator('.drawer').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
 });

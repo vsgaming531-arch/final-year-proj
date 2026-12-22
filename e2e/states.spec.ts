@@ -150,7 +150,7 @@ for (const [label, width, height] of [['at the minimum size', 1024, 700], ['at 2
       await settled(page, name);
       await still(page);
       const cut = await page.evaluate(() => {
-        const wide = [...document.querySelectorAll<HTMLElement>('main *, .top *, .nav *, [role=dialog] *')]
+        const wide = [...document.querySelectorAll<HTMLElement>('main *, .nav *, [role=dialog] *')]
           .filter((e) => e.offsetParent && !e.closest('.sr,.cut,.scroll,svg') && e.getBoundingClientRect().right > innerWidth + 1);
         return wide.slice(0, 3).map((e) => `${e.tagName}.${e.className} ${e.textContent?.slice(0, 30)}`);
       });

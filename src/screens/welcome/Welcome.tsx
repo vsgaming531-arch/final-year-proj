@@ -2,7 +2,7 @@ import { Wifi } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { refreshAll, useAction, useApi, useQuery } from '../../api/hooks';
-import { messageOf } from '../../api/OrchestratorApi';
+import { ApiError, messageOf } from '../../api/OrchestratorApi';
 import { MODELS } from '../../domain/models';
 import type { ModelChoice, ModelProgress } from '../../domain/types';
 import { ActionError, Badge, Banner, Button, ProgressBar, Stepper, TextField } from '../../ui/basics';
@@ -89,7 +89,7 @@ function ModelStep({ onDownloading, onDone }: { onDownloading: (on: boolean) => 
         : <Button kind="primary" className="start" onClick={() => void install()}>Download {name}</Button>)}
       {progress && !progress.ready && (
         <>
-          <div className="card stack" style={{ padding: 20 }}>
+          <div className="glass-flat pad stack">
             <p className="cluster" role="status" style={{ justifyContent: 'space-between' }}><b>{fromFile ? 'Adding your model' : `Downloading ${name}`}</b></p>
             <ProgressBar label={fromFile ? 'Adding the model' : 'Download progress'} part={progress.part}
               text={fromFile ? `${Math.round(progress.part * 100)}% copied. The file is copied on this computer, with no internet needed.` : `${(progress.part * progress.totalGB).toFixed(1)} of ${progress.totalGB} GB. This is the only time Orchestrator goes online, and nothing of yours is sent.`} />
@@ -109,7 +109,7 @@ function ModelStep({ onDownloading, onDone }: { onDownloading: (on: boolean) => 
 
 export function Welcome() {
   const navigate = useNavigate();
-  const account = useQuery((api) => api.session()).data;
+  const { data: account, error } = useQuery((api) => api.session());
   const [step, setStep] = useState(0);
   const [online, setOnline] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -121,17 +121,18 @@ export function Welcome() {
   }, [step]);
   // Someone who already has an account has nothing to do here.
   if (account && step === 0) return <Navigate to="/" replace />;
+  if (error instanceof ApiError && error.code === 'signed-out') return <Navigate to="/login" replace />;
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header className="cluster" style={{ gap: '16px 48px', padding: '20px 40px', borderBottom: '1px solid var(--border)' }}>
+    <div className="app solo"><div className="main">
+      <header className="top glass-panel" style={{ paddingRight: 24 }}>
         <p style={{ fontSize: 18, fontWeight: 600 }}>Orchestrator</p>
         <div style={{ margin: '0 auto' }}><Stepper label="Setup progress" steps={STEPS} current={step} /></div>
         {online && <Badge tone="warn"><Wifi aria-hidden />Online for this download</Badge>}
       </header>
-      <main id="main" ref={main} tabIndex={-1} style={{ flex: 1, display: 'grid', alignContent: 'center', width: '100%', maxWidth: 1080, margin: '0 auto', padding: '40px 32px' }}>
+      <div className="panel glass-panel"><main id="main" ref={main} tabIndex={-1} className="page" style={{ display: 'grid', alignContent: 'safe center' }}>
         {step === 0 && <AccountStep onDone={() => { refreshAll(); setStep(1); }} />}
         {step === 1 && <ModelStep onDownloading={setOnline} onDone={() => { refreshAll(); navigate('/'); }} />}
-      </main>
-    </div>
+      </main></div>
+    </div></div>
   );
 }

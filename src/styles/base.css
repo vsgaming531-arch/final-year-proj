@@ -1,4 +1,7 @@
-/* Component styles. Ported from the design system reference file. */
+/*
+ * Component styles. Surfaces use only the three glass classes below. Radii follow importance: panes and dialogs 20px,
+ * groups 16px, fields and buttons 10px, badges and chips fully round.
+ */
 .orc *,.orc *::before,.orc *::after{box-sizing:border-box}
 .orc h1,.orc h2,.orc h3,.orc h4,.orc p,.orc ul,.orc ol,.orc dl,.orc dd,.orc fieldset{margin:0;padding:0}
 .orc fieldset{border:0;min-width:0}
@@ -9,7 +12,7 @@
 .orc h4{font-size:15px;line-height:1.5;font-weight:600}
 .orc a{color:var(--accent)}
 .orc svg{flex:none;display:block}
-.orc .muted{color:var(--muted)}
+.orc .muted{color:var(--g-muted)}
 .orc .small{font-size:14px}
 .orc .mono{font-family:"IBM Plex Mono",Consolas,monospace;font-size:13px;line-height:1.6}
 .orc .cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -18,102 +21,135 @@
 /* Buttons */
 .orc button,.orc input,.orc textarea,.orc select{font:inherit;color:inherit}
 .orc button{cursor:pointer}
-.orc .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-weight:500;text-decoration:none;white-space:nowrap;transition:background-color 160ms,border-color 160ms}
-.orc .btn:hover{background:var(--sunken)}
+.orc .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--glass-line);background:var(--glass);color:var(--g-text);font-weight:500;text-decoration:none;white-space:nowrap;transition:background-color 160ms,border-color 160ms}
+.orc .btn:hover{background:var(--g-sunk)}
 .orc .btn-p{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .orc .btn-p:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
-.orc .btn-q{background:transparent;border-color:transparent;color:var(--accent);padding:0 12px}
+.orc .btn-q{color:var(--accent);padding:0 12px}
 .orc .btn-q:hover{background:var(--accent-soft)}
-.orc .btn-d{background:transparent;border-color:var(--red);color:var(--red)}
+.orc .btn-d{border-color:var(--red);color:var(--red)}
 .orc .btn-d:hover{background:var(--red-soft)}
+.orc .btn:active{box-shadow:inset 0 0 0 1px var(--g-field)}
 .orc .btn-icon{width:44px;padding:0}
-.orc .btn:disabled{background:var(--sunken);border-color:var(--border);color:var(--muted);cursor:not-allowed}
+.orc .btn:disabled{background:var(--g-sunk);border-color:var(--glass-line);color:var(--g-muted);cursor:not-allowed}
 
-/* Surfaces */
-.orc .card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
-.orc .list>*{border-top:1px solid var(--border)}
+/* Glass. A pane is painted by ::before, behind its content, so nothing inside it is nested in a blur and it doesn't scroll. */
+.orc-backdrop{position:fixed;inset:0;z-index:-1;background:var(--bd-base)}
+.orc-backdrop::before{content:"";position:absolute;inset:0;opacity:var(--glow);background:
+radial-gradient(60vw 50vh at 12% 8%,var(--bd-glow-a) 0%,transparent 70%),
+radial-gradient(55vw 55vh at 92% 18%,var(--bd-glow-b) 0%,transparent 70%),
+radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
+.orc .glass-panel{position:relative;isolation:isolate;border-radius:20px}
+.orc .glass-panel::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;border:1px solid var(--glass-line);background:var(--glass);box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-edge);backdrop-filter:var(--pane-filter)}
+.orc .glass-raised{border-radius:20px;border:1px solid var(--glass-line);background:var(--glass-strong);box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-edge);backdrop-filter:var(--dialog-filter)}
+/* A group paints only inside itself, so opening a dialog over a long list doesn't redraw all of it. */
+.orc .glass-flat{contain:paint}
+.orc .glass-flat{border-radius:16px;border:1px solid var(--glass-line);background:var(--glass)}
+/* The main panel has no filter: long lists scroll over it, and blurring it again for every frame drops frames on a slow
+ * computer. The backdrop is smooth and still, so it looks the same. */
+.orc .panel.glass-panel::before{background:var(--pane-fill);backdrop-filter:none}
+/* At most three layers blur at once: the sidebar, a drawer and a dialog over it. So the bar above the first run only tints, and a card in a
+ * panel has no filter because there is nothing behind it to blur. */
+.orc .top.glass-panel::before{backdrop-filter:var(--pane-tint)}
+.orc .page .glass-raised:not(.popover-panel,.toast){backdrop-filter:none}
+
+.orc .list{overflow:clip}
+.orc .list>*{border-top:1px solid var(--glass-line)}
 .orc .list>*:first-child{border-top:0}
-.orc .row{display:flex;align-items:center;gap:16px;min-height:56px;padding:6px 16px}
-.orc .hint{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;background:var(--accent-soft);border-radius:12px}
+.orc .row{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 24px}
+/* A group whose parts are divided by hairlines instead of being cards of their own. */
+.orc .slab>*+*{border-top:1px solid var(--glass-line)}
+.orc .slab .glass-flat{border-width:0;border-radius:0;background:none}
+.orc .slab>section>h3{padding:24px 24px 8px}
+.orc .ledger{display:grid;overflow:clip}
+.orc .ledger>*{margin:-1px 0 0 -1px;border:0 solid var(--glass-line);border-width:1px 0 0 1px;border-radius:0}
+/* The parts share three rows, so numbers line up when a label takes two lines. */
+.orc .strip{grid-template-rows:auto auto auto;grid-auto-flow:column;grid-auto-columns:minmax(min-content,1fr)}
+.orc .strip>.tile{display:grid;grid-row:span 3;grid-template-rows:subgrid;align-content:start}
+.orc .hint{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;background:var(--accent-soft);border-radius:16px}
 .orc .hint svg{color:var(--accent)}
 
 /* Status */
-.orc .badge{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border-radius:8px;font-size:14px;font-weight:500;white-space:nowrap;background:var(--sunken);color:var(--text)}
+.orc .badge{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:500;white-space:nowrap;background:var(--g-sunk);color:var(--g-text)}
 .orc .badge.ok{background:var(--green-soft);color:var(--green)}
 .orc .badge.warn{background:var(--amber-soft);color:var(--amber)}
 .orc .badge.bad{background:var(--red-soft);color:var(--red)}
-.orc .msg{display:flex;gap:16px;padding:20px;border-radius:12px;border:1px solid var(--border);background:var(--surface)}
+.orc .msg{display:flex;gap:16px;padding:24px;border-radius:16px;border:1px solid var(--glass-line);background:var(--glass)}
 .orc .msg.ok{background:var(--green-soft);border-color:transparent}.orc .msg.ok>svg{color:var(--green)}
 .orc .msg.warn{background:var(--amber-soft);border-color:transparent}.orc .msg.warn>svg{color:var(--amber)}
 .orc .msg.bad{background:var(--red-soft);border-color:transparent}.orc .msg.bad>svg{color:var(--red)}
+.orc .msg.glass-raised{border-radius:20px;border-color:var(--glass-line);background:var(--glass-strong)}
 
 /* Fields */
 .orc .label{display:block;font-weight:500;margin-bottom:6px}
-.orc .field{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--field);background:var(--surface);color:var(--text)}
+.orc .field{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--g-field);background:var(--g-well);color:var(--g-text)}
+.orc .field option{background:var(--surface);color:var(--text)}
 .orc textarea.field{resize:none;line-height:1.5}
-.orc .field::placeholder,.orc .composer textarea::placeholder{color:var(--muted);opacity:1}
+.orc .field::placeholder,.orc .composer textarea::placeholder{color:var(--g-muted);opacity:1}
 .orc .check{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
 .orc .check input{width:20px;height:20px;margin:0;accent-color:var(--accent);flex:none}
 .orc .switch{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 4px;border:0;background:transparent;font-weight:500}
-.orc .switch i{position:relative;width:40px;height:24px;border-radius:12px;border:1px solid var(--field);background:var(--sunken);transition:background-color 160ms}
-.orc .switch i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--field);transition:transform 160ms}
+.orc .switch i{position:relative;width:40px;height:24px;border-radius:12px;border:1px solid var(--g-field);background:var(--g-well);transition:background-color 160ms}
+.orc .switch i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--g-field);transition:transform 160ms}
 .orc .switch[aria-checked="true"] i{background:var(--accent);border-color:var(--accent)}
 .orc .switch[aria-checked="true"] i::after{background:var(--on-accent);transform:translateX(16px)}
-.orc .seg{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
-.orc .seg button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-radius:8px;background:transparent;font-weight:500}
-.orc .seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
-.orc .composer{display:flex;align-items:flex-end;gap:8px;padding:8px;border:1px solid var(--field);border-radius:12px;background:var(--surface)}
-.orc .composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.orc .seg{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--glass-line);border-radius:10px;background:var(--g-sunk)}
+.orc .seg button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-radius:7px;background:transparent;font-weight:500}
+.orc .seg button[aria-pressed="true"]{background:var(--g-on);color:var(--accent)}
+.orc .composer{display:flex;align-items:flex-end;gap:8px;padding:12px;border-color:var(--g-field)}
+.orc .composer:focus-within{border-color:var(--accent);box-shadow:var(--glass-shadow),0 0 0 2px var(--accent)}
 .orc .composer textarea{flex:1;min-width:0;height:44px;padding:10px 4px;border:0;background:transparent;resize:none;outline:none}
-.orc .bar{height:10px;border-radius:5px;background:var(--sunken);overflow:hidden}
-.orc .bar div{height:100%;border-radius:5px;background:var(--accent);transition:width 160ms}
-.orc .src{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--accent);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap;position:relative}
+.orc .bar{height:6px;border-radius:3px;background:var(--g-sunk);box-shadow:inset 0 0 0 1px var(--glass-line);overflow:hidden}
+.orc .bar div{height:100%;border-radius:3px;background:var(--accent);transition:width 160ms}
+.orc .src{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid var(--glass-line);border-radius:999px;background:var(--glass);color:var(--accent);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap;position:relative}
 .orc .src::after{content:"";position:absolute;inset:-8px 0}
 .orc .src:hover{border-color:var(--accent)}
 
 /* Wizard steps */
 .orc .steps{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
-.orc .steps li{display:flex;align-items:center;gap:10px;color:var(--muted);font-weight:500}
-.orc .steps li+li::before{content:"";width:32px;height:1px;background:var(--field)}
-.orc .steps b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--field);font-size:14px;font-weight:600}
-.orc .steps .now{color:var(--text);font-weight:600}
+.orc .steps li{display:flex;align-items:center;gap:10px;color:var(--g-muted);font-weight:500}
+.orc .steps li+li::before{content:"";width:32px;height:1px;background:var(--g-field)}
+.orc .steps b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--g-field);font-size:14px;font-weight:600}
+.orc .steps .now{color:var(--g-text);font-weight:600}
 .orc .steps .now b{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .orc .steps .done b{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 
 /* Progress timeline */
-.orc .tl li{position:relative;display:flex;align-items:center;gap:12px;min-height:36px;color:var(--muted)}
-.orc .tl li+li::before{content:"";position:absolute;left:11px;top:-6px;width:1px;height:12px;background:var(--field)}
-.orc .tl b{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;border:1px solid var(--field)}
-.orc .tl .done{color:var(--text)}
+.orc .tl li{position:relative;display:flex;align-items:center;gap:12px;min-height:36px;color:var(--g-muted)}
+.orc .tl li+li::before{content:"";position:absolute;left:11px;top:-6px;width:1px;height:12px;background:var(--g-field)}
+.orc .tl b{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;border:1px solid var(--g-field)}
+.orc .tl .done{color:var(--g-text)}
 .orc .tl .done b{border-color:var(--green);background:var(--green-soft);color:var(--green)}
-.orc .tl .now{color:var(--text);font-weight:600}
+.orc .tl .now{color:var(--g-text);font-weight:600}
 .orc .tl .now b{border:3px solid var(--accent)}
 
 .orc .tl.across{display:flex;flex-wrap:wrap;gap:4px 24px}
 .orc .tl.across li+li::before{display:none}
-.orc .pick{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:10px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;text-align:left}
+.orc .pick{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 24px;border:1px solid var(--glass-line);border-radius:16px;background:var(--glass);cursor:pointer;text-align:left}
 .orc .pick:has(input:checked),.orc .pick[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .orc .pick input{width:20px;height:20px;margin:0;accent-color:var(--accent);flex:none}
-.orc .drop{display:flex;align-items:center;gap:16px;padding:16px 20px;border:1.5px dashed var(--field);border-radius:12px;background:var(--surface)}
+.orc .drop{display:flex;align-items:center;gap:16px;padding:16px 24px;border:1.5px dashed var(--g-field)}
 .orc .doc-row{transition:background-color 160ms}
-.orc .doc-row.on{background:var(--accent-soft)}
+.orc .doc-row.on{background:var(--g-on)}
 .orc .doc-name{display:flex;align-items:center;gap:14px;flex:1;min-width:0;min-height:44px;padding:0;border:0;background:transparent;text-align:left}
-.orc .paper{background:var(--paper);color:var(--paper-ink);border:1px solid var(--border);border-radius:4px;padding:24px;font-size:13px;line-height:1.55}
+.orc .paper{background:var(--paper);color:var(--paper-ink);border:1px solid var(--glass-line);border-radius:4px;padding:24px;font-size:13px;line-height:1.55}
 
 /* Floating layers */
-.orc .scrim{position:fixed;inset:0;z-index:20;background:var(--scrim);display:flex;animation:orc-fade 160ms ease-out}
-.orc .dialog{width:min(520px,calc(100% - 32px));margin:auto;padding:28px;display:flex;flex-direction:column;gap:20px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--float)}
-.orc .drawer{width:min(440px,100%);margin-left:auto;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--float);display:flex;flex-direction:column;animation:orc-slide 160ms ease-out}
-.orc .skel{border-radius:8px;background:var(--sunken)}
+/* Only the colour of the scrim fades: a see-through parent would hide the page from the blur of the dialog. */
+.orc .scrim{position:fixed;inset:0;z-index:20;background:var(--scrim);display:flex;animation:orc-dim 160ms ease-out}
+.orc .dialog{width:min(520px,calc(100% - 32px));margin:auto;padding:28px;display:flex;flex-direction:column;gap:20px;animation:orc-fade 160ms ease-out}
+.orc .drawer{width:min(440px,calc(100% - 24px));margin:12px 12px 12px auto;display:flex;flex-direction:column;animation:orc-slide 200ms ease-out}
+.orc .skel{border-radius:10px;background:var(--g-sunk)}
 .orc .diff div{padding:1px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .orc .diff .add{background:var(--green-soft);color:var(--green)}
 .orc .diff .del{background:var(--red-soft);color:var(--red)}
 @keyframes orc-fade{from{opacity:0}}
-@keyframes orc-slide{from{transform:translateX(24px);opacity:0}}
+@keyframes orc-dim{from{background-color:transparent}}
+@keyframes orc-slide{from{transform:translateX(calc(100% + 12px))}}
 @media (prefers-reduced-motion:reduce){.orc *,.orc *::before,.orc *::after{animation:none!important;transition:none!important}}
 
 /* Root */
-.orc{font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;font-size:15px;line-height:1.5;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;color-scheme:light}
+.orc{font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;font-size:15px;line-height:1.5;color:var(--g-text);background:var(--bd-base);scrollbar-color:var(--g-field) transparent;-webkit-font-smoothing:antialiased;color-scheme:light}
 .orc[data-theme="dark"]{color-scheme:dark}
 .orc body{margin:0}
 .orc b,.orc strong{font-weight:600}
@@ -122,8 +158,13 @@
 .orc :is(main,h1,h2):focus{outline:none}
 .orc.calm *,.orc.calm *::before,.orc.calm *::after{animation:none!important;transition:none!important}
 .orc .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.orc .skip{position:absolute;left:16px;top:-80px;z-index:60;background:var(--surface)}
+.orc .skip{position:absolute;left:16px;top:-80px;z-index:60;background:var(--surface);color:var(--text)}
 .orc .skip:focus{top:12px}
+
+/* Body text stays under 72 characters a line. */
+.orc :is(.page,.dialog,.drawer) p:not(.cluster){max-width:58ch}
+.orc p{text-wrap:pretty}
+.orc p.grow{margin-right:auto}
 
 /* Layout helpers */
 .orc .stack{display:flex;flex-direction:column;gap:12px}
@@ -136,122 +177,192 @@
 .orc .pad{padding:24px}
 .orc .strong{font-weight:500}
 .orc .block{display:block}
-.orc .rule{padding-top:16px;border-top:1px solid var(--border)}
+.orc .rule{padding-top:16px;border-top:1px solid var(--glass-line)}
 .orc .line{display:flex;gap:12px}
 .orc .cols{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 .orc .cols>.wide{flex:999 1 480px;min-width:0}
 .orc .cols>.narrow{flex:1 1 340px;min-width:0}
 .orc .halves{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:24px;align-items:start}
-.orc .page{flex:1;display:flex;flex-direction:column;gap:24px;padding:32px;width:100%;max-width:1224px;margin:0 auto}
-.orc .page.slim{max-width:864px;padding:24px 32px;gap:20px}
+.orc .page{flex:1;min-width:0;display:flex;flex-direction:column;gap:24px;padding:32px max(32px,calc((100% - 1160px)/2))}
+.orc .page.slim{padding:24px max(32px,calc((100% - 800px)/2));gap:20px}
+.orc .page>*{flex-shrink:0}
+.orc .page>section+section,.orc .page>.setting+.setting{margin-top:8px}
 
-/* App shell */
-.orc .app{display:flex;min-height:100vh}
-.orc .side{flex:0 0 216px;background:var(--surface);border-right:1px solid var(--border)}
-.orc .main{flex:1;min-width:0;display:flex;flex-direction:column}
-.orc .top{min-height:64px;padding:8px 32px;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;border-bottom:1px solid var(--border)}
-.orc .nav{position:sticky;top:0;display:flex;flex-direction:column;gap:4px;padding:16px 12px;min-height:100vh}
-.orc .nav .brand{display:flex;align-items:center;min-height:40px;padding:0 12px;margin-bottom:12px;font-size:18px;font-weight:600}
-.orc .nav a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:8px;color:var(--text);text-decoration:none;font-weight:500;transition:background-color 160ms}
-.orc .nav a:hover{background:var(--sunken)}
-.orc .nav a[aria-current="page"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
-.orc .nav .nav-end{margin-top:auto;display:flex;flex-direction:column;gap:4px}
-.orc .nav .who{display:flex;align-items:center;gap:10px;padding:12px 8px 0;border-top:1px solid var(--border);line-height:1.35}
-.orc .avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--sunken);font-size:14px;font-weight:600;flex:none}
+/* App shell: two panes with the backdrop showing between them. The main panel scrolls inside, so its edges stay in place. */
+.orc .app{display:grid;grid-template-columns:224px minmax(0,1fr);gap:12px;height:100vh;padding:12px;transition:grid-template-columns 180ms ease-out}
+.orc .app.rail{grid-template-columns:72px minmax(0,1fr)}
+.orc .app.solo{grid-template-columns:minmax(0,1fr)}
+/* Above the main panel, so a label in the rail and the user menu can reach over it. */
+.orc .side{min-height:0;min-width:0;z-index:1}
+.orc .main{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+.orc .top{flex:none;min-height:56px;padding:6px 6px 6px 24px;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.orc .panel{flex:1;min-height:0;display:flex}
+.orc .panel>.page{overflow-y:auto;border-radius:inherit;scrollbar-width:thin}
+.orc .nav{display:flex;flex-direction:column;gap:4px;height:100%;padding:16px 12px;overflow:hidden auto;scrollbar-width:thin;border-radius:inherit;white-space:nowrap}
+.orc .nav-head{display:flex;flex:none;align-items:flex-start;gap:4px;min-height:48px;margin-bottom:12px;padding-left:12px}
+.orc .nav .brand{font-size:18px;line-height:24px;font-weight:600}
+.orc .nav .workspace,.orc .agent-work{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
+.orc .toggle:not(:hover){background:none;border-color:transparent}
+.orc .nav a{display:flex;align-items:center;flex:none;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;color:var(--g-text);text-decoration:none;font-weight:500;transition:background-color 160ms}
+.orc .nav a:hover{background:var(--g-sunk)}
+.orc .nav a[aria-current="page"]{background:var(--g-on);color:var(--accent);font-weight:600}
+.orc .nav .nav-end{margin-top:auto;display:flex;flex-direction:column;gap:4px;padding-top:4px}
+.orc .stop{justify-content:flex-start;gap:12px;padding:0 11px;margin-bottom:4px}
+.orc .who-line{padding-top:8px;border-top:1px solid var(--glass-line)}
+.orc .nav .who{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:4px 8px;border:0;border-radius:10px;background:none;line-height:1.35;text-align:left;white-space:normal;overflow-wrap:anywhere;transition:background-color 160ms}
+.orc .nav .who:hover,.orc .nav .who[aria-expanded="true"]{background:var(--g-sunk)}
+.orc .rail .nav-head{padding:0;justify-content:center}
+.orc .rail .nav a{padding:0 14px}
+.orc .rail .stop{padding:0 13px}
+.orc .rail .nav .who{padding:4px 6px}
+.orc .tip{position:fixed;z-index:2;transform:translateY(-50%);padding-left:16px}
+.orc .tip span{display:block;padding:6px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:var(--float);font-size:14px;font-weight:500}
+.orc .user-menu{position:fixed;z-index:3;width:232px;padding:8px;border-radius:16px;white-space:normal;backdrop-filter:var(--float-filter);animation:orc-fade 160ms ease-out}
+.orc .user-menu-head{padding:8px 12px 12px;margin-bottom:8px;border-bottom:1px solid var(--glass-line);overflow-wrap:anywhere}
+.orc .user-menu [role=menuitem]{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;font-weight:500;text-align:left}
+.orc .user-menu [role=menuitem]:hover{background:var(--g-sunk)}
+.orc .avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--g-sunk);font-size:14px;font-weight:600;flex:none}
+/* Logging in: one pane in the middle of the backdrop. */
+.orc .app.login{place-items:center;grid-template-columns:minmax(0,1fr);height:auto;min-height:100vh}
+.orc .login-card{width:min(400px,100%);padding:32px}
+/* In a small window, or at 200% zoom, the whole page scrolls. The open sidebar stacks above it, and the rail stays beside it. */
+@media (max-width:799.98px),(max-height:479.98px){
+.orc .app{height:auto;min-height:100vh}
+.orc .app:not(.rail,.login){display:flex;flex-direction:column}
+.orc .side{flex:none}
+.orc .rail .side{position:sticky;top:12px;height:calc(100vh - 24px)}
+.orc .panel>.page{overflow-y:visible}
+.orc .app:not(.rail) .nav{height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:8px 12px}
+.orc .app:not(.rail) .nav-head{flex-basis:100%;margin:0}
+.orc .app:not(.rail) .nav-end{margin:0;padding:0;flex-direction:row;flex-wrap:wrap;align-items:center}
+.orc .app:not(.rail) .stop{margin:0}
+.orc .app:not(.rail) .who-line{border:0;padding:0}
+}
 @media (max-width:799.98px){
-.orc .app{flex-direction:column}
-.orc .side{flex:none;border-right:0;border-bottom:1px solid var(--border)}
-.orc .nav{position:static;min-height:0;flex-direction:row;flex-wrap:wrap;align-items:center;padding:8px 16px}
-.orc .nav .brand{margin:0}
-.orc .nav .nav-end{margin:0;flex-direction:row;align-items:center}
-.orc .nav .who{border:0;padding:0 8px}
 .orc .page,.orc .page.slim{padding:24px 16px}
-.orc .top{padding:8px 16px}
-.orc .row{flex-wrap:wrap}
+.orc .row{flex-wrap:wrap;padding:8px 16px}
 }
 
 /* Tiles, rows and panels for Home, Automations, Sessions and the Audit log */
-.orc .bar.thin{height:4px;border-radius:2px}
-.orc .bar.thin div{border-radius:2px}
-.orc .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.orc .tiles.three{grid-template-columns:repeat(3,minmax(0,1fr))}
-.orc .tiles.six{grid-template-columns:repeat(6,minmax(0,1fr))}
-.orc .tiles.six>*{grid-column:span 2}
-.orc .tiles.six>:nth-child(4):nth-last-child(2),.orc .tiles.six>:nth-child(5):last-child{grid-column:span 3}
-.orc .tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:16px 20px;min-width:0;color:var(--text);text-align:left;text-decoration:none;transition:border-color 160ms}
-.orc a.tile:hover,.orc button.tile:hover{border-color:var(--accent)}
-.orc .tile[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
-.orc .tile-value{font-size:24px;line-height:32px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.orc .tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:20px 24px;min-width:0;color:var(--g-text);background:none;text-align:left;text-decoration:none;transition:background-color 160ms}
+.orc a.tile:hover,.orc button.tile:hover{background:var(--g-sunk)}
+.orc .tile[aria-pressed="true"]{background:var(--g-on);box-shadow:inset 0 -3px 0 var(--accent)}
+.orc :is(.tile,.expand,.doc-name):focus-visible{outline-offset:-4px;border-radius:12px}
+.orc .tile-value{font-size:24px;line-height:32px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
 .orc .num{font-variant-numeric:tabular-nums}
-.orc .empty{display:flex;flex-direction:column;align-items:center;gap:16px;padding:40px 24px;text-align:center}
+.orc .empty{border-style:solid;display:flex;flex-direction:column;align-items:center;gap:16px;padding:40px 24px;text-align:center}
 .orc .empty>svg.lucide{width:28px;height:28px}
 .orc .empty>p{max-width:480px}
-.orc .live{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.orc .live{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--g-muted)}
 .orc .live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green)}
 .orc .meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
 .orc .pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}
 .orc .pairs>div{display:flex;justify-content:space-between;gap:16px;padding:8px 0}
 .orc .pairs dd{text-align:right;font-weight:500;overflow-wrap:anywhere}
 .orc .initial{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:600;flex:none}
-.orc .expand{display:flex;align-items:center;gap:16px;width:100%;min-height:64px;padding:8px 16px;border:0;background:transparent;text-align:left}
-.orc .expand:hover{background:var(--sunken)}
+.orc .expand{display:flex;align-items:center;gap:16px;width:100%;min-height:64px;padding:8px 24px;border:0;background:transparent;text-align:left}
+.orc .expand:hover{background:var(--g-sunk)}
 .orc .expand>svg:last-child{transition:transform 160ms}
 .orc .expand[aria-expanded="true"]>svg:last-child{transform:rotate(180deg)}
-.orc .expanded{display:flex;flex-direction:column;gap:24px;padding:8px 24px 24px 72px}
+.orc .expanded{display:flex;flex-direction:column;gap:24px;padding:8px 24px 24px 80px}
 .orc .filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px}
-.orc .filters>div>.label{font-size:14px;color:var(--muted);margin-bottom:4px}
+.orc .filters>div>.label{font-size:14px;color:var(--g-muted);margin-bottom:4px}
 .orc .filters input[type=search]{width:168px}
 .orc .filters .field{height:44px;width:auto;min-width:160px;max-width:100%}
 .orc .popover{position:relative}
-.orc .popover-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:15;width:300px;max-width:calc(100vw - 32px);padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--float);animation:orc-fade 160ms ease-out}
+.orc .popover-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:15;width:300px;max-width:calc(100vw - 32px);padding:12px 16px;backdrop-filter:var(--float-filter);animation:orc-fade 160ms ease-out}
 .orc .popover-panel .switch{width:100%}
+.orc .popover.from-left .popover-panel{right:auto;left:0}
 .orc .when{width:136px;flex:none}
 .orc .state{width:148px;flex:none}
 .orc .row.wraps{flex-wrap:wrap}
 .orc .row.wraps>.grow{flex-basis:240px}
 .orc .actions{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.orc .doc-line{display:flex;flex-direction:column;gap:8px;padding:12px 16px}
-.orc .chip-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:14px;font-weight:500;max-width:100%}
+.orc .doc-line{display:flex;flex-direction:column;gap:8px;padding:12px 24px}
+.orc .chip-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--glass-line);border-radius:999px;background:var(--glass);font-size:14px;font-weight:500;max-width:100%}
 .orc .chip-btn:hover{border-color:var(--accent)}
 .orc .chip-btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.orc .drawer.wide{width:min(680px,100%)}
+.orc .drawer.wide{width:min(680px,calc(100% - 24px))}
+@media (max-width:1199.98px){.orc .tile{padding:16px}.orc .strip .tile-value{font-size:20px;line-height:28px}}
 @media (max-width:799.98px){
-.orc .tiles,.orc .tiles.three,.orc .tiles.six,.orc .meters,.orc .pairs{grid-template-columns:minmax(0,1fr)}
-.orc .tiles.six>*,.orc .tiles.six>:nth-child(4):nth-last-child(2),.orc .tiles.six>:nth-child(5):last-child{grid-column:auto}
+.orc .meters,.orc .pairs{grid-template-columns:minmax(0,1fr)}
+.orc .strip{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:repeat(2,minmax(0,1fr))}
 .orc .expand{flex-wrap:wrap}
 .orc .expanded{padding-left:16px;padding-right:16px}
 .orc .popover-panel{right:auto;left:0}
 }
 
 /* Additions the reference files do not cover */
-.orc .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:20px}
+.orc .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
 .orc .link-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--accent);font-weight:500;text-decoration:underline}
 .orc .msg h2,.orc .msg h3{text-wrap:balance}
 .orc .field[aria-invalid="true"]{border-color:var(--red)}
 .orc .field-error{display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--red);font-size:14px}
-.orc .field-help{margin-top:6px;color:var(--muted);font-size:14px}
+.orc .field-help{margin-top:6px;color:var(--g-muted);font-size:14px}
 .orc .suggest{display:flex;flex-wrap:wrap;gap:8px}
 .orc .suggest .btn{white-space:normal;text-align:left;font-weight:400}
 .orc .toasts{position:fixed;left:32px;bottom:32px;z-index:40;display:flex;flex-direction:column;gap:8px;max-width:min(560px,calc(100vw - 32px))}
-.orc .toast{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 20px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--float);animation:orc-fade 160ms ease-out}
+.orc .toast{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 24px;backdrop-filter:var(--float-filter);animation:orc-fade 160ms ease-out}
+/* Only the newest message blurs, and only while no dialog is open. The others are solid. */
+.orc .toast:not(:last-child),.orc body:has(>.scrim) .toast{background:var(--surface);backdrop-filter:none}
 .orc .drawer{overflow-y:auto}
 .orc .dialog{max-height:calc(100vh - 32px);overflow-y:auto}
-.orc .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border)}
+.orc .tabs{display:flex;gap:4px;border-bottom:1px solid var(--glass-line)}
 .orc .tabs button{min-height:44px;padding:0 16px;border:0;border-bottom:3px solid transparent;background:transparent;font-weight:500;cursor:pointer}
 .orc .tabs button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--accent);font-weight:600}
-.orc .move{display:grid;grid-template-columns:1fr 20px 1fr;gap:4px 16px;align-items:center;padding:10px 16px;min-height:56px}
+.orc .move{display:grid;grid-template-columns:1fr 20px 1fr;gap:4px 16px;align-items:center;padding:10px 24px;min-height:56px}
 .orc .move span{overflow-wrap:anywhere}
-.orc .scroll{max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:12px}
-.orc .command{padding:12px 16px;border:1px solid var(--border);border-radius:8px;background:var(--sunken);white-space:pre-wrap;overflow-wrap:anywhere}
+.orc .scroll{max-height:280px;overflow-y:auto}
+.orc .command{padding:12px 16px;border:1px solid var(--glass-line);border-radius:10px;background:var(--g-sunk);white-space:pre-wrap;overflow-wrap:anywhere}
 .orc .facts{display:grid;grid-template-columns:minmax(120px,160px) 1fr;gap:8px 16px}
 .orc .perms{display:flex;flex-wrap:wrap;gap:0 24px;padding:0 0 8px 32px}
-.orc .added{background:var(--amber-soft)}.orc .removed{background:var(--green-soft)}
-.orc .list.clip{overflow:hidden}
-.orc .bubble{align-self:flex-end;max-width:78%;padding:14px 18px;border-radius:12px;background:var(--sunken);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.orc .bubble{align-self:flex-end;max-width:78%;padding:14px 18px;border-radius:16px;background:var(--g-sunk);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .orc .answer{font-size:16px;line-height:1.6;display:flex;flex-direction:column;gap:14px}
 .orc .drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .orc .setting{display:flex;flex-wrap:wrap;gap:12px 40px}
 .orc .setting>.about{flex:1 1 220px}
 .orc .setting>.list{flex:3 1 560px;min-width:0}
 .orc .setting h2{font-size:18px}
-@media (max-width:799.98px){.orc .drop,.orc .hint,.orc .msg,.orc .composer{flex-wrap:wrap}.orc .setting>.list{flex-basis:100%}.orc .steps li+li::before{width:12px}.orc .facts{grid-template-columns:1fr}.orc .btn{white-space:normal}}
+@media (max-width:799.98px){.orc .drop,.orc .hint,.orc .msg,.orc .composer{flex-wrap:wrap}.orc .msg>.grow{flex-basis:200px}.orc .setting>.list{flex-basis:100%}.orc .steps li+li::before{width:12px}.orc .facts{grid-template-columns:1fr}.orc .btn{white-space:normal}}
+
+/* Agents: a grid of cards. Each one is a single button, so its ring is drawn around the whole card. */
+.orc .find{position:relative;display:flex;align-items:center;border-radius:10px;border-color:var(--g-field)}
+.orc .find svg{position:absolute;left:14px;color:var(--g-muted);pointer-events:none}
+.orc .find .field{border:0;background:none;padding-left:44px;outline:none}
+.orc .find:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.orc .agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));grid-auto-rows:minmax(230px,auto);gap:16px}
+.orc .agents>li{position:relative;display:flex;min-width:0}
+.orc .agent{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;min-width:0;padding:20px;text-align:left;color:var(--g-text);transition:border-color 160ms}
+.orc .agent:is(button,a):hover{border-color:var(--g-field)}
+.orc .agent.new{align-items:center;justify-content:center;border-radius:16px;border:1.5px dashed var(--g-field);color:var(--g-muted)}
+.orc .agent.new:is(:hover,:focus-visible){border-color:var(--accent);color:var(--accent)}
+.orc .agent.new svg.lucide{width:32px;height:32px}
+.orc .agent>.avatar-face,.orc .agent>.skel:first-child{align-self:center;margin:12px 0 8px}
+.orc .agent-name{width:100%;font-weight:600}
+.orc .agent .badge{position:absolute;top:8px;right:8px;min-height:22px;padding:0 9px;font-size:13px}
+.orc .status{display:inline-flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px;font-size:14px;font-weight:500}
+.orc .status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--g-muted)}
+.orc .status.ok::before{background:var(--green)}.orc .status.warn::before{background:var(--amber)}.orc .status.bad::before{background:var(--red)}
+.orc .avatar-face.draft>g:first-child{stroke:var(--g-field);stroke-width:2;stroke-dasharray:5 4}
+.orc .avatar-face.suspended{filter:grayscale(.85)}
+
+/* The permission sheet: a permit with its risk tag clipped to the top edge. */
+.orc .permit{position:relative;margin-top:16px;overflow:visible}
+.orc .permit-tag{position:absolute;z-index:1;top:-15px;right:24px}
+.orc .permit-head{display:flex;gap:16px;padding:28px 24px 20px}
+.orc .permit>h3,.orc .permit>p{padding:16px 24px 8px;border-top:1px solid var(--glass-line)}
+.orc .permit>h3+p{padding-top:0;border-top:0}
+.orc .permit>:last-child{padding-bottom:16px}
+.orc .seal{width:40px;height:40px;color:var(--green);fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.orc .seal *{stroke-dasharray:1}
+.orc .permit::after{content:"";position:absolute;inset:-1px;border-radius:inherit;box-shadow:inset 0 2px 0 var(--spark),0 -6px 18px -6px var(--spark);opacity:0;pointer-events:none}
+/* Played once, when the approval on screen makes it live. The still state above is where it ends. */
+.orc .permit.sealing::after{animation:orc-edge 600ms ease-out}
+.orc .permit.sealing .seal circle{animation:orc-draw 400ms ease-in-out both}
+.orc .permit.sealing .seal path{animation:orc-draw 220ms 380ms ease-out both}
+@keyframes orc-draw{from{stroke-dashoffset:1;stroke-opacity:0}10%{stroke-opacity:1}to{stroke-dashoffset:0}}
+@keyframes orc-edge{35%{opacity:1}}
+.orc .bullets{list-style:disc;padding-left:20px}
+.orc .bullets ::marker{color:var(--accent)}
+.orc .summary{gap:8px;flex-wrap:nowrap}
+@media (min-width:800px){.orc .summary{white-space:nowrap}}

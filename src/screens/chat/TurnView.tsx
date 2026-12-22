@@ -62,7 +62,7 @@ function Working({ turn }: { turn: Turn }) {
   const api = useApi();
   const at = turn.steps.findIndex((s) => s.status === 'now');
   return (
-    <section className="card pad stack g16">
+    <section className="glass-flat pad stack g16">
       <div className="cluster"><h2 className="grow">{workingTitle(turn)}</h2><Button onClick={() => void stopTurn(api, turn)}>Stop</Button></div>
       <Timeline steps={turn.steps} />
       <p className="sr" aria-live="polite">{at >= 0 && `${turn.steps[at]!.doing}, step ${at + 1} of ${turn.steps.length}`}</p>
@@ -89,7 +89,7 @@ function WaitingAction({ turn, action, onEdit }: { turn: Turn; action: PendingAc
   }
   if (action.kind === 'program') {
     return (
-      <section className="card pad stack g16" aria-label="Allow this program?">
+      <section className="glass-raised pad stack g16" aria-label="Allow this program?">
         <div className="line"><SquareTerminal aria-hidden className="accent-ink" /><div><h2>Run this program?</h2><p>{action.purpose}</p></div></div>
         <pre className="mono command" style={{ margin: 0 }}>{action.command}</pre>
         <p className="muted">Runs in a sealed test area with no internet.</p>
@@ -99,9 +99,9 @@ function WaitingAction({ turn, action, onEdit }: { turn: Turn; action: PendingAc
     );
   }
   return (
-    <section className="card pad stack g16" aria-label="Check the changes">
+    <section className="glass-raised pad stack g16" aria-label="Check the changes">
       <div><h2>The {action.agent} wants to move {action.moves.length} files</h2><p className="muted" style={{ marginTop: 4 }}>Nothing moves until you choose Approve. You can undo it afterwards.</p></div>
-      <div className="scroll" tabIndex={0} role="region" aria-label="Files to move">
+      <div className="glass-flat scroll" tabIndex={0} role="region" aria-label="Files to move">
         <ul className="list">
           {action.moves.map((m) => (
             <li className="move" key={m.from}>
@@ -127,7 +127,7 @@ function Result({ turn, result }: { turn: Turn; result: RunResult }) {
     case 'program': return (
       <Banner tone="ok" title="The program finished">
         <p>It ran in the sealed test area. Your files were not changed.</p>
-        <pre className="mono command" style={{ margin: '8px 0 0', color: 'var(--text)' }}>{result.output}</pre>
+        <pre className="mono command" style={{ margin: '8px 0 0', color: 'var(--g-text)' }}>{result.output}</pre>
       </Banner>
     );
     case 'system': return <Banner tone="ok" title="The setting is changed"><p>{result.done}. This is in the audit log.</p></Banner>;
@@ -137,7 +137,7 @@ function Result({ turn, result }: { turn: Turn; result: RunResult }) {
 function MovedFiles({ turn, result }: { turn: Turn; result: Extract<RunResult, { kind: 'files' }> }) {
   const undo = useAction((api) => api.undo(result.actionId));
   return (
-    <Banner tone="ok" icon={result.undone ? Undo2 : FolderCheck} title={result.undone ? `${result.moved} files are back where they were` : `Moved ${result.moved} files`}
+    <Banner raised tone="ok" icon={result.undone ? Undo2 : FolderCheck} title={result.undone ? `${result.moved} files are back where they were` : `Moved ${result.moved} files`}
       actions={!result.undone && (
         <Button busy={undo.busy} onClick={async () => {
           if (!(await undo.go())) return;
@@ -172,7 +172,7 @@ function Answer({ turn, result }: { turn: Turn; result: Extract<RunResult, { kin
       <div>
         <Switch label="Details" on={details} onChange={setDetails} />
         {details && (
-          <dl className="card facts" style={{ marginTop: 8, padding: '16px 20px' }}>
+          <dl className="glass-flat facts" style={{ marginTop: 8, padding: '16px 24px' }}>
             <dt className="muted">Model used</dt><dd>{result.details.model}</dd>
             <dt className="muted">Double-check</dt><dd>{result.details.check}</dd>
             <dt className="muted">Time taken</dt><dd>{result.details.time}</dd>
@@ -187,7 +187,7 @@ function OutputCard({ file, runId, onSaved }: { file: OutputFile; runId: string;
   const [open, setOpen] = useState(false);
   const save = useAction((api) => api.saveOutput(runId));
   return (
-    <div className="card row" style={{ padding: '12px 12px 12px 18px' }}>
+    <div className="glass-flat row" style={{ padding: '12px 12px 12px 24px' }}>
       <FileText aria-hidden className="accent-ink" />
       <div className="grow">
         <p className="cut" style={{ fontWeight: 600 }}>{file.name}</p>

@@ -8,6 +8,7 @@ import { createMockApi } from '../api/mock/createMockApi';
 import { emptyState } from '../api/mock/state';
 import { App } from '../App';
 import { sampleState } from '../fixtures/sampleData';
+import { AgentAvatar } from '../screens/agents/AgentAvatar';
 import { formatSchedule, nextRun, previousRuns } from '../domain/schedule';
 import type { When } from '../domain/types';
 import { formatAgo, formatMB, formatSeconds, formatWhen } from '../domain/words';
@@ -114,6 +115,19 @@ describe('basics', () => {
   });
 });
 
+describe('agent avatar', () => {
+  const draw = (id: string) => render(<AgentAvatar id={id} />).container.innerHTML;
+  it('is the same for the same id, and is hidden from screen readers', () => {
+    expect(draw('scan-summariser')).toBe(draw('scan-summariser'));
+    expect(draw('scan-summariser')).toContain('aria-hidden="true"');
+  });
+  it('uses every shape and every colour', () => {
+    const all = Array.from({ length: 200 }, (_, i) => draw(`agent-${i}`));
+    expect(new Set(all.map((x) => /--face-(\d)/.exec(x)![1])).size).toBe(6);
+    expect(new Set(all.map((x) => /<g fill="[^"]*">(.*?)<\/g>/.exec(x)![1])).size).toBe(5);
+  });
+});
+
 describe('app', () => {
   function open(path: string, state = sampleState()) {
     const mock = createMockApi({ latency: () => 0, tick: 0, state });
@@ -135,6 +149,13 @@ describe('app', () => {
   it('leaves the first run when there is an account', async () => {
     open('/welcome');
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+  });
+  it('starts with logging in when there is an account and nobody is signed in', async () => {
+    const mock = open('/documents', { ...sampleState(), currentUserId: '' });
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Meena Krishnan');
+    await userEvent.type(screen.getByLabelText('Password'), 'long-enough-password{Enter}');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Documents' })).toBeInTheDocument();
+    expect(await mock.api.session()).toMatchObject({ user: { name: 'Meena Krishnan' } });
   });
   it('sends the old Privacy address to the audit log', async () => {
     open('/privacy');

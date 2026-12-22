@@ -1,59 +1,112 @@
-import { ArrowUpCircle, Bot, Plus } from 'lucide-react';
+import { ArrowUpCircle, Info, Plus, Search } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAction, useQuery, useSession } from '../../api/hooks';
-import type { Agent, UpdateBatch } from '../../domain/types';
+import type { Agent, AgentStatus, FolderAccess, UpdateBatch, User } from '../../domain/types';
 import { canApprove, plural } from '../../domain/words';
 import { showToast } from '../../state/ui';
-import { ActionError, Button, LinkButton, LoadError, SkeletonRows, StatusBadge } from '../../ui/basics';
+import { ActionError, Badge, Button, LoadError, Popover, type Tone } from '../../ui/basics';
 import { Page } from '../../ui/Shell';
+import { AgentAvatar } from './AgentAvatar';
 import { AgentDrawer } from './AgentDrawer';
 
+const TONE: Record<AgentStatus, Tone> = { Live: 'ok', Draft: 'neutral', 'Waiting for approval': 'warn', Suspended: 'bad' };
+const PLACE: Partial<Record<AgentStatus, number>> = { Live: 1, Draft: 2 };
+
+/** "Files in Reports, on this computer". The drawer names every folder. */
+const worksOn = (access: FolderAccess[]) =>
+  `${access.length === 0 ? 'Documents' : access.length === 1 ? `Files in ${access[0]!.folder}` : `Files in ${access.length} folders`}, on this computer`;
+/** The agents that need this person come first, then live ones, drafts and the rest, each by name. */
+function inOrder(agents: Agent[], needsMe: (a: Agent) => boolean): Agent[] {
+  const place = (a: Agent) => (needsMe(a) ? 0 : (PLACE[a.status] ?? 3));
+  return [...agents].sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name));
+}
+/** The agents, and the ids of those that wait for the approval of whoever is signed in. */
+const useAgents = () => useQuery(async (api) => {
+  // Without the waiting list the agents can still be shown, only without the mark on them.
+  const [agents, home] = await Promise.all([api.listAgents(), api.dashboard().catch(() => undefined)]);
+  return { agents, waiting: home?.attention.flatMap((x) => (x.kind === 'review' ? [x.id] : [])) ?? [] };
+});
+
 export function Agents() {
-  const agents = useQuery((api) => api.listAgents());
+  const query = useAgents();
   const updates = useQuery((api) => api.listUpdates());
+  const session = useSession().data;
   const [params, setParams] = useSearchParams();
-  const opened = agents.data?.find((a) => a.id === params.get('open'));
+  const [text, setText] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const fieldId = useId();
+
+  const agents = query.data?.agents;
+  const mayAct = (owner: User) => !!session && (owner.id === session.user.id || canApprove(session.role));
+  const needsMe = (a: Agent) => (a.status === 'Suspended' ? mayAct(a.owner) : !!query.data?.waiting.includes(a.id));
+  const wanted = text.trim().toLowerCase();
+  const shown = agents && inOrder(agents.filter((a) => a.name.toLowerCase().includes(wanted)), needsMe);
+  const opened = agents?.find((a) => a.id === params.get('open'));
   return (
     <Page title="Agents">
-      <div className="cluster">
-        <div className="grow"><h1>Agents</h1><p className="muted" style={{ marginTop: 4 }}>An agent is a helper set up for one job. Run it whenever you need that job done.</p></div>
-        {!!agents.data?.length && <LinkButton kind="primary" to="/agents/new"><Plus aria-hidden />Create an agent</LinkButton>}
+      <div>
+        <div className="cluster" style={{ gap: 8 }}>
+          <h1>Your agents</h1>
+          <Popover iconOnly icon={Info} label="About agents"><p>An agent is a helper set up for one job. It can only use the folders and actions it was approved for.</p></Popover>
+        </div>
+        <p className="muted">Agents created on this computer.</p>
       </div>
-      {agents.error ? <LoadError title="Your agents couldn’t be opened" error={agents.error} retry={agents.retry} />
-        : !agents.data ? <><p role="status" className="muted">Opening your agents...</p><SkeletonRows /></>
-        : agents.data.length === 0 ? <NoAgents />
-        : (
-          <>
-            {updates.data?.map((u) => <UpdateBanner key={u.id} batch={u} />)}
-            <ul className="gallery" aria-label="Your agents">{agents.data.map((a) => <AgentCard key={a.id} agent={a} />)}</ul>
-          </>
-        )}
+      {query.error ? <LoadError title="Your agents couldn’t be opened" error={query.error} retry={query.retry} /> : (
+        <>
+          {agents?.length !== 0 && (
+            <div className="find glass-flat">
+              <label className="sr" htmlFor={fieldId}>Filter agents by name</label>
+              <Search aria-hidden />
+              <input ref={field} id={fieldId} className="field" type="search" autoComplete="off" placeholder="Filter agents by name" value={text} onChange={(e) => setText(e.target.value)} />
+            </div>
+          )}
+          {!!agents?.length && updates.data?.map((u) => <UpdateBanner key={u.id} batch={u} />)}
+          {!agents && <p role="status" className="sr">Opening your agents...</p>}
+          <ul className="agents" aria-label="Your agents">
+            <li><Link className="agent new" to="/agents/new" aria-label="Create an agent"><Plus aria-hidden /></Link></li>
+            {shown ? shown.map((a) => <AgentCard key={a.id} agent={a} needsMe={needsMe(a)} onOpen={() => setParams({ open: a.id }, { replace: true })} />)
+              : Array.from({ length: 7 }, (_, i) => <SkeletonCard key={i} />)}
+          </ul>
+          {agents?.length === 0 && <p className="muted">No agents yet. Create one to start.</p>}
+          <div role="status">
+            {!!agents?.length && shown?.length === 0 && (
+              <div className="cluster">
+                <p style={{ overflowWrap: 'anywhere' }}>No agents match ‘{text.trim()}’.</p>
+                <Button onClick={() => { setText(''); field.current?.focus(); }}>Clear filter</Button>
+              </div>
+            )}
+          </div>
+        </>
+      )}
       {opened && <AgentDrawer key={opened.id} agent={opened} onClose={() => setParams({}, { replace: true })} />}
     </Page>
   );
 }
 
-function NoAgents() {
+function AgentCard({ agent: a, needsMe, onOpen }: { agent: Agent; needsMe: boolean; onOpen: () => void }) {
+  const tone = TONE[a.status];
   return (
-    <>
-      <div className="card stack g16" style={{ padding: 40, alignItems: 'flex-start' }}>
-        <Bot aria-hidden className="accent-ink" style={{ width: 32, height: 32 }} />
-        <div><h2>No agents yet</h2><p className="muted" style={{ marginTop: 4, maxWidth: 560 }}>Think of a task you do every week, such as turning a long report into a one-page note. Describe it in a sentence or two and Orchestrator drafts the agent for you to check.</p></div>
-        <LinkButton kind="primary" to="/agents/new"><Plus aria-hidden />Create an agent</LinkButton>
-      </div>
-      <p className="muted">Agents your team has approved will also appear here.</p>
-    </>
+    <li>
+      <button type="button" className="agent glass-flat" aria-haspopup="dialog" onClick={onOpen}>
+        <AgentAvatar id={a.id} look={a.status === 'Draft' ? 'draft' : a.status === 'Suspended' ? 'suspended' : undefined} />
+        <span className="agent-name cut" title={a.name}>{a.name}</span>
+        <span className="muted small agent-work">{worksOn(a.access)}</span>
+        <span className={tone === 'neutral' ? 'status' : `status ${tone}`}>{a.status}</span>
+        {needsMe && <Badge tone="warn">Needs you</Badge>}
+      </button>
+    </li>
   );
 }
-
-function AgentCard({ agent: a }: { agent: Agent }) {
+function SkeletonCard() {
   return (
-    <li className="card pad stack g8" style={{ minHeight: 216 }}>
-      <div className="line" style={{ alignItems: 'flex-start' }}><h2 className="grow" style={{ fontSize: 18 }}>{a.name}</h2><StatusBadge status={a.status} /></div>
-      <p className="muted grow">{a.job}</p>
-      {a.status === 'Suspended' && <p className="bad-ink strong">Needs approval again</p>}
-      <p className="muted small">{a.version ? `Version ${a.version}` : 'No live version yet'}. Owner: {a.owner.name}</p>
-      <Link className="btn" to={`/agents?open=${a.id}`} replace aria-label={`Open ${a.name}`}>Open</Link>
+    <li aria-hidden>
+      <div className="agent glass-flat">
+        <span className="skel" style={{ width: 64, height: 64, borderRadius: 20 }} />
+        <span className="skel" style={{ width: '62%', height: 18 }} />
+        <span className="skel" style={{ width: '88%', height: 14, marginTop: 4 }} />
+        <span className="skel" style={{ width: 64, height: 14, marginTop: 'auto' }} />
+      </div>
     </li>
   );
 }

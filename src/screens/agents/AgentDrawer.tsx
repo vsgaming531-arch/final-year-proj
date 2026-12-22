@@ -51,7 +51,7 @@ export function AgentDrawer({ agent: a, onClose }: { agent: Agent; onClose: () =
       <section>
         <h3>Version history</h3>
         {a.versions.length === 0 ? <p style={{ marginTop: 4 }}>No live version yet.</p> : (
-          <ul className="card list" style={{ marginTop: 8 }}>
+          <ul className="glass-flat list" style={{ marginTop: 8 }}>
             {a.versions.map((v) => (
               <li className="row" key={v.version} style={{ flexWrap: 'wrap' }}>
                 <span className="grow" style={{ minWidth: 140 }}><b>Version {v.version}</b><span className="muted small block">{formatDay(v.at)}. {v.note}</span></span>
@@ -91,7 +91,7 @@ function RunsAlone({ agent }: { agent: Agent }) {
             {mine.map((x) => <li key={x.id}>{x.name}. <span className="muted">{x.state === 'on' ? formatSchedule(x.when) : 'Paused'}</span></li>)}
             {automations.data && mine.length === 0 && <li className="muted">{agent.autoRuns === 'approved' ? 'No automation uses it yet.' : agent.autoRuns === 'waiting' ? 'Waiting for approval to run on its own.' : 'It isn’t approved to run on its own yet.'}</li>}
           </ul>
-          <LinkButton kind="quiet" to="/automations" style={{ marginLeft: -12 }}>Go to Automations</LinkButton>
+          <LinkButton kind="quiet" to="/automations" style={{ marginTop: 8 }}>Go to Automations</LinkButton>
         </>
       )}
     </section>
@@ -115,7 +115,7 @@ function Suggestion({ agent }: { agent: Agent }) {
     }
   };
   return (
-    <section className="card stack" style={{ padding: 20 }}>
+    <section className="glass-flat pad stack">
       <div className="cluster"><h3 className="grow">Suggestion</h3><Badge>Draft</Badge></div>
       <p>{agent.suggestion}</p>
       <p className="muted small">This changes the instructions only. What {agent.name} is allowed to do stays the same, and it goes through the normal review.</p>

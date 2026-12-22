@@ -14,14 +14,25 @@ export function System() {
       {system.data ? <SystemCard info={system.data} />
         : system.data === null ? <NotConnected />
         : system.error ? <LoadError part title="Can’t read system details" error={system.error} retry={system.retry} />
-        : <><p className="sr" role="status">Opening the system details...</p><div className="card skel" style={{ height: 408 }} aria-hidden /></>}
+        : <><p className="sr" role="status">Opening the system details...</p><SystemSkeleton /></>}
     </section>
+  );
+}
+
+function SystemSkeleton() {
+  return (
+    <div className="glass-flat pad stack g24" style={{ height: 444, overflow: 'hidden' }} aria-hidden>
+      <span className="skel block" style={{ width: 180, height: 24 }} />
+      <div className="meters">{[0, 1, 2].map((i) => <span className="skel block" key={i} style={{ height: 48 }} />)}</div>
+      <div className="rule"><span className="skel block" style={{ width: 220, height: 24 }} /></div>
+      <div className="rule stack">{['62%', '74%', '56%'].map((width) => <span className="skel block" key={width} style={{ width, height: 16 }} />)}</div>
+    </div>
   );
 }
 
 function NotConnected() {
   return (
-    <div className="card pad stack g8">
+    <div className="glass-flat pad stack g8">
       <div className="cluster"><MonitorCog aria-hidden className="muted" /><h3 style={{ fontSize: 18 }}>This computer</h3><Badge>Not connected</Badge></div>
       <p className="muted">Processor, memory, disk and engine details show here once Orchestrator is connected to this computer.</p>
     </div>
@@ -43,7 +54,7 @@ function SystemCard({ info }: { info: SystemInfo }) {
     }
   };
   return (
-    <div className="card pad stack g24">
+    <div className="glass-flat pad stack g24">
       <div className="cluster">
         <MonitorCog aria-hidden className="muted" />
         <h3 style={{ fontSize: 18 }}>{info.name}</h3>

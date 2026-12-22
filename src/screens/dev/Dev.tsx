@@ -33,6 +33,8 @@ const lists = (screen: string, to: string, key: 'system' | 'dashboard' | 'docume
 
 export const SCENARIOS: Scenario[] = [
   { name: 'First run: new computer', to: '/', fresh: true },
+  { name: 'Log in: one person', to: '/login', before: arrange((db) => { Object.assign(db, { currentUserId: '', people: db.people.slice(-1) }); }) },
+  { name: 'Log in: several people', to: '/login', before: arrange((db) => { db.currentUserId = ''; }) },
   { name: 'Home: normal', to: '/' },
   { name: 'Home: approver', to: '/', role: 'Supervisor' },
   { name: 'Home: empty dashboard', to: '/', set: { dashboard: 'empty' } },
@@ -55,6 +57,9 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Documents: reading', to: '/documents?file=new', before: withDocument({ status: 'reading', pagesRead: 38 }) },
   { name: 'Documents: indexing', to: '/documents?file=new', before: withDocument({ status: 'indexing', indexed: 0.6 }) },
   { name: 'Documents: duplicate', to: '/documents?file=new', before: withDocument({ name: 'Inspection-report-14.pdf', status: 'duplicate', duplicateOf: 'report-14' }) },
+  { name: 'Documents: 200 files', to: '/documents', before: arrange((db) => {
+    for (let i = db.docs.length; i < 200; i++) db.docs.push({ ...db.docs[1]!, id: `many-${i}`, name: `Inspection-report-${100 + i}.pdf` });
+  }) },
   { name: 'Documents: saved from chat', to: '/documents?file=new', before: withDocument({ source: 'chat' }) },
   { name: 'Agents: normal', to: '/agents' },
   ...lists('Agents', '/agents', 'agents'),
@@ -106,7 +111,7 @@ export default function Dev() {
     navigate(s.to);
   };
   return (
-    <main id="main" className="page">
+    <div className="app solo"><div className="panel glass-panel"><main id="main" className="page">
       <h1>Development states</h1>
       <p className="muted">This page is not part of the app. In the mock, any password with 10 or more characters is accepted.</p>
       <section className="stack"><h2>Theme</h2><div><Segmented<ThemeChoice> label="Theme" value={theme} onChange={setTheme} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div></section>
@@ -119,6 +124,6 @@ export default function Dev() {
       </section>
       <section className="stack"><h2>Open a state</h2><div className="suggest">{SCENARIOS.map((s) => <Button key={s.name} onClick={() => open(s)}>{s.name}</Button>)}</div></section>
       <KitchenSink />
-    </main>
+    </main></div></div>
   );
 }

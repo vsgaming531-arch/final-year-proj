@@ -1,6 +1,6 @@
 import type {
   AccessRule, Agent, AuditFilter, AuditReport, Automation, AutomationInput, AutomationRun, Dashboard, Diff, Doc, DocProgress, DocSource, Draft, DraftInput,
-  ModelChoice, ModelProgress, NewAccount, RemovedDoc, Review, Role, RunEvent, RunInput, Session, SessionDetail, SessionFilter, Settings, SettingsChange, StorageStats,
+  LoginInfo, ModelChoice, ModelProgress, NewAccount, RemovedDoc, Review, Role, RunEvent, RunInput, Session, SessionDetail, SessionFilter, Settings, SettingsChange, StorageStats,
   SystemInfo, TestEvent, UpdateBatch, User, Worktree,
 } from '../domain/types';
 
@@ -11,10 +11,16 @@ import type {
  * Any method may reject with an ApiError; its message is shown to the user as is.
  */
 export interface OrchestratorApi {
-  /** Rejects with code "no-account" on a computer that has not been set up yet. */
+  /** Rejects with "no-account" on a computer that has not been set up yet, and with "signed-out" when nobody is logged in. */
   session(): Promise<{ user: User; role: Role; workspace: string }>;
-  /** The first and only account of this computer. It is an administrator. */
+  /** The first and only account of this computer. It is an administrator, and is logged in straight away. */
   createAccount(account: NewAccount): Promise<void>;
+  /** Rejects with "no-account" like `session`. */
+  loginInfo(): Promise<LoginInfo>;
+  /** `name` is only needed when `loginInfo` gives none. After 5 wrong tries in a row it rejects with "locked" for 30 seconds. */
+  login(password: string, name?: string): Promise<void>;
+  /** Stops every run and ends the session. Nothing is deleted. */
+  logout(): Promise<void>;
   installModel(choice: ModelChoice, file?: File): AsyncIterable<ModelProgress>;
 
   // Home. The screen reads systemInfo every 3 seconds while it is open.
@@ -100,12 +106,14 @@ export interface OrchestratorApi {
   updateAccess(rule: AccessRule): Promise<void>;
 }
 
-export type ApiErrorCode = 'no-account' | 'password' | 'not-allowed' | 'not-found' | 'unavailable';
+export type ApiErrorCode = 'no-account' | 'signed-out' | 'password' | 'locked' | 'not-allowed' | 'not-found' | 'unavailable';
 
 export class ApiError extends Error {
   constructor(
     readonly code: ApiErrorCode,
     message: string,
+    /** Only with "locked": seconds until it is worth trying again. */
+    readonly retryIn?: number,
   ) {
     super(message);
     this.name = 'ApiError';

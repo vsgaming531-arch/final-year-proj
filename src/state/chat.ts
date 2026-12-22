@@ -30,7 +30,8 @@ export const useChat = create<ChatState>(() => EMPTY);
 
 let lastKey = 0;
 export const isActive = (t: Turn) => t.phase === 'working' || t.phase === 'waiting';
-export const useChatRunning = () => useChat((s) => Object.values(s.threads).some((turns) => turns.some(isActive)));
+/** How many agents are working for Chat, or waiting for an answer there. */
+export const useChatRunning = () => useChat((s) => Object.values(s.threads).flat().filter(isActive).length);
 
 const patch = (key: number, change: Partial<Turn>) =>
   useChat.setState((s) => ({

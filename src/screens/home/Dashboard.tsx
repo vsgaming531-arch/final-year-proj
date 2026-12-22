@@ -18,8 +18,8 @@ export function DashboardSection() {
 
 function Content({ data: d }: { data: Dashboard }) {
   return (
-    <>
-      <div className="tiles six">
+    <div className="glass-flat slab">
+      <div className="ledger strip six">
         <StatTile label="Agents live" value={d.agentsLive} to="/agents" />
         <StatTile label="Runs today" value={d.runsToday} to="/sessions?background=1&completed=1" />
         <StatTile label="Documents ready" value={d.documentsReady} note={d.documentsReading > 0 && `${d.documentsReading} still reading`} to="/documents" />
@@ -27,16 +27,16 @@ function Content({ data: d }: { data: Dashboard }) {
         {d.waitingForApproval !== undefined && <StatTile label="Waiting for approval" value={d.waitingForApproval} to="/agents" />}
         <StatTile label="Blocked today" value={d.blockedToday} to={`/audit?type=Blocked&from=${localDay()}`} />
       </div>
-      <section className="stack g8">
+      <section>
         <h3>Needs attention</h3>
         {d.attention.length === 0 ? <EmptyState icon={CircleCheck} action={<LinkButton to="/chat">Start a chat</LinkButton>}>Nothing needs you right now.</EmptyState> : (
-          <ul className="card list">{d.attention.map((item) => <AttentionRow key={`${item.kind}-${item.id}`} item={item} />)}</ul>
+          <ul className="glass-flat list">{d.attention.map((item) => <AttentionRow key={`${item.kind}-${item.id}`} item={item} />)}</ul>
         )}
       </section>
-      <section className="stack g8">
+      <section>
         <h3>Recent runs</h3>
         {d.recentRuns.length === 0 ? <EmptyState icon={MessagesSquare} action={<LinkButton to="/agents">See the agents</LinkButton>}>Nothing has run yet.</EmptyState> : (
-          <ul className="card list">
+          <ul className="glass-flat list">
             {d.recentRuns.map((r) => (
               <li className="row" key={r.id}>
                 <span className="grow"><span className="strong block">{r.title}</span><span className="muted small">{r.agent}</span></span>
@@ -48,7 +48,7 @@ function Content({ data: d }: { data: Dashboard }) {
           </ul>
         )}
       </section>
-    </>
+    </div>
   );
 }
 

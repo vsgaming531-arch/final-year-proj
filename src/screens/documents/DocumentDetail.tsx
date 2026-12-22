@@ -20,7 +20,7 @@ export function DocumentDetail({ doc, page, original }: { doc: Doc; page?: numbe
   const pages = page ? doc.pages.filter((p) => p.page === page) : doc.pages;
   const part = partDone(doc);
   return (
-    <aside className="card narrow stack g16" aria-label="Preview" style={{ padding: 20 }}>
+    <aside className="glass-flat pad narrow stack g16" aria-label="Preview">
       <div><h2 style={{ fontSize: 17, overflowWrap: 'anywhere' }}>{doc.name}</h2><p className="muted small">{SOURCE_WORDS[doc.source]}, {docMeta(doc)}{page ? `, showing page ${page}` : ''}</p></div>
       {doc.status === 'locked' ? <Unlock doc={doc} /> : doc.status === 'duplicate' ? <Duplicate doc={doc} original={original} /> : (
         <>

@@ -421,6 +421,14 @@ export interface NewAccount {
   workspace: string;
   password: string;
 }
+/** What the sign-in screen shows before anyone is signed in. */
+export interface LoginInfo {
+  workspace: string;
+  /** Left out when there are several people, so each one types their own. */
+  name?: string;
+  /** Seconds until logging in is possible again, after too many wrong tries. */
+  lockedFor?: number;
+}
 export interface ModelProgress {
   /** From 0 to 1. */
   part: number;

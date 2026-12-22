@@ -38,12 +38,12 @@ const STATUS_TONE: Record<string, Tone> = {
 export const StatusBadge = ({ status }: { status: string }) => <Badge tone={STATUS_TONE[status]}>{status}</Badge>;
 
 const BANNER_ICON = { ok: Check, warn: Ban, bad: AlertTriangle } as const;
-export function Banner({ tone, title, children, actions, icon, alert = tone !== 'ok', heading: Heading = 'h2' }: {
-  tone: 'ok' | 'warn' | 'bad'; title: string; children?: ReactNode; actions?: ReactNode; icon?: LucideIcon; alert?: boolean; heading?: 'h2' | 'h4';
+export function Banner({ tone, title, children, actions, icon, raised, alert = tone !== 'ok', heading: Heading = 'h2' }: {
+  tone: 'ok' | 'warn' | 'bad'; title: string; children?: ReactNode; actions?: ReactNode; icon?: LucideIcon; raised?: boolean; alert?: boolean; heading?: 'h2' | 'h4';
 }) {
   const Icon = icon ?? BANNER_ICON[tone];
   return (
-    <div className={`msg ${tone}`} role={alert ? 'alert' : 'status'}>
+    <div className={cx('msg', tone, raised && 'glass-raised')} role={alert ? 'alert' : 'status'}>
       <Icon aria-hidden />
       <div className="grow stack">
         <div className="stack g4">
@@ -221,14 +221,14 @@ export function FinishedSteps({ steps }: { steps: Step[] }) {
 
 export function Diff({ lines }: { lines: string[] }) {
   return (
-    <div className="mono diff" style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden', padding: '6px 0' }}>
+    <div className="mono diff" style={{ border: '1px solid var(--glass-line)', borderRadius: 10, overflow: 'hidden', padding: '6px 0' }}>
       {lines.map((line, i) => <div key={i} className={line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : undefined}>{line}</div>)}
     </div>
   );
 }
 export function AdvancedPanel({ info }: { info: AdvancedInfo }) {
   return (
-    <aside className="card stack g16" aria-label="Advanced" style={{ padding: 20 }}>
+    <aside className="glass-flat pad stack g16" aria-label="Advanced">
       <h2 style={{ fontSize: 17 }}>Advanced</h2>
       <div><p className="muted small">Draft name</p><p className="mono">{info.draftName}</p></div>
       <div className="stack g4">
@@ -270,15 +270,15 @@ export function StatTile({ label, value, note, tone, to, onClick, pressed }: {
       {note && <span className="muted small">{note}</span>}
     </>
   );
-  if (to) return <Link className="card tile" to={to}>{body}</Link>;
-  if (onClick) return <button type="button" className="card tile" aria-pressed={pressed} onClick={onClick}>{body}</button>;
-  return <div className="card tile">{body}</div>;
+  if (to) return <Link className="tile" to={to}>{body}</Link>;
+  if (onClick) return <button type="button" className="tile" aria-pressed={pressed} onClick={onClick}>{body}</button>;
+  return <div className="tile">{body}</div>;
 }
 
 /** An icon, one sentence and one action. */
 export function EmptyState({ icon: Icon, children, action }: { icon: LucideIcon; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="card empty">
+    <div className="glass-flat empty">
       <Icon aria-hidden className="muted" />
       <p>{children}</p>
       {action}
@@ -286,8 +286,8 @@ export function EmptyState({ icon: Icon, children, action }: { icon: LucideIcon;
   );
 }
 
-/** A button that opens a small panel below it. Closes on Esc and on a click outside. */
-export function Popover({ label, icon: Icon, children }: { label: string; icon?: LucideIcon; children: ReactNode }) {
+/** A button that opens a small panel below it. Closes on Esc and on a click outside. With `iconOnly` the label is only read out. */
+export function Popover({ label, icon: Icon, iconOnly, children }: { label: string; icon?: LucideIcon; iconOnly?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -300,15 +300,16 @@ export function Popover({ label, icon: Icon, children }: { label: string; icon?:
     return () => document.removeEventListener('pointerdown', onDown);
   }, [open]);
   return (
-    <div className="popover" ref={box} onKeyDown={(e) => {
+    <div className={cx('popover', iconOnly && 'from-left')} ref={box} onKeyDown={(e) => {
       if (e.key !== 'Escape' || !open) return;
       setOpen(false);
       box.current?.querySelector('button')?.focus();
     }} onBlur={(e) => {
       if (e.relatedTarget && !box.current?.contains(e.relatedTarget)) setOpen(false);
     }}>
-      <Button aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{Icon && <Icon aria-hidden />}{label}</Button>
-      {open && <div className="popover-panel" id={id} role="group" aria-label={label}>{children}</div>}
+      <Button kind={iconOnly ? 'quiet' : 'default'} className={cx(iconOnly && 'btn-icon')} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined}
+        aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{Icon && <Icon aria-hidden />}{!iconOnly && label}</Button>
+      {open && <div className="popover-panel glass-raised" id={id} role="group" aria-label={label}>{children}</div>}
     </div>
   );
 }
@@ -320,7 +321,7 @@ export function Loading({ text }: { text: string }) {
 }
 export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="card list" aria-hidden>
+    <div className="glass-flat list" aria-hidden>
       {Array.from({ length: rows }, (_, i) => (
         <div className="row" key={i} style={{ minHeight: 72 }}>
           <span className="skel" style={{ width: 28, height: 32 }} />

@@ -13,6 +13,8 @@ import { Page } from '../../ui/Shell';
 import { AutomationDialog } from './AutomationDialog';
 
 const noComma = (when: string) => when.replace(',', '');
+/** The schedule inside a sentence: "every day at 07:30". Names of days keep their capital. */
+const inSentence = (when: Automation['when']) => formatSchedule(when).replace(/^[EW]/, (c) => c.toLowerCase());
 
 export function Automations() {
   const automations = useQuery((api) => api.listAutomations());
@@ -54,10 +56,10 @@ export function Automations() {
         : list.length === 0 ? <EmptyState icon={CalendarClock} action={<Button kind="primary" onClick={() => setEditing('new')}><Plus aria-hidden />New automation</Button>}>No automations yet. Add a daily routine and Orchestrator runs it for you.</EmptyState>
         : (
           <>
-            <div className="tiles">
-              <div className="card tile">
+            <div className="glass-flat ledger strip">
+              <div className="tile">
                 <span className="muted">Scheduler</span>
-                <span className="cluster" style={{ alignSelf: 'stretch', justifyContent: 'space-between', minHeight: 32 }}>
+                <span className="cluster" style={{ alignSelf: 'stretch', justifyContent: 'space-between', margin: '-8px 0' }}>
                   <span className="tile-value">{on ? 'On' : 'Off'}</span>
                   <Switch hideLabel label="Scheduler" on={on} disabled={toggle.busy || !scheduler.data} onChange={async (value) => {
                     if (await toggle.go(value)) showToast(value ? 'The scheduler is on. Automations run at their set times.' : 'Every automation is paused until you turn the scheduler on.');
@@ -70,9 +72,9 @@ export function Automations() {
             </div>
             <ActionError error={toggle.error} />
             {next ? (
-              <section className="card pad cluster" aria-labelledby="next-run">
+              <section className="glass-flat pad cluster" aria-labelledby="next-run">
                 <CalendarClock aria-hidden className="accent-ink" />
-                <div className="grow"><h2 id="next-run" className="muted" style={{ fontSize: 15, fontWeight: 400 }}>Next run</h2><p className="strong" style={{ fontSize: 18 }}>{next.name}</p><p className="muted">{noComma(formatWhen(next.nextAt!))} · {formatSchedule(next.when)}</p></div>
+                <div className="grow"><h2 id="next-run" className="muted" style={{ fontSize: 15, fontWeight: 400 }}>Next run</h2><p className="strong" style={{ fontSize: 18 }}>{next.name}</p><p className="muted">{noComma(formatWhen(next.nextAt!))}, {inSentence(next.when)}</p></div>
                 <Button onClick={() => { setAgent(''); setFailingOnly(false); setOpen(next.id); }}>See runs</Button>
               </section>
             ) : !on && <Banner tone="warn" title="The scheduler is off" alert={false}><p>Nothing runs on its own until you turn it on. You can still use Run now.</p></Banner>}
@@ -83,7 +85,7 @@ export function Automations() {
                 <SelectField label="Agent" value={agent} onChange={setAgent} options={[{ value: '', label: 'All agents' }, ...agents.map((a) => ({ value: a, label: a }))]} />
               </div>
               {shown.length === 0 ? <EmptyState icon={CalendarClock} action={<Button onClick={() => { setFailingOnly(false); setAgent(''); }}>Show all</Button>}>{failingOnly ? 'Nothing is failing.' : 'This agent has no automations.'}</EmptyState> : (
-                <ul className="card list clip" aria-label="Automations">
+                <ul className="glass-flat list" aria-label="Automations">
                   {shown.map((a) => <AutomationRow key={a.id} automation={a} open={open === a.id} onToggle={() => setOpen(open === a.id ? null : a.id)} onEdit={() => setEditing(a)} />)}
                 </ul>
               )}
@@ -102,7 +104,7 @@ function AutomationRow({ automation: a, open, onToggle, onEdit }: { automation: 
       <h3 style={{ fontWeight: 400, fontSize: 15 }}>
         <button type="button" className="expand" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={onToggle}>
           <span className="initial" aria-hidden>{a.name.charAt(0).toUpperCase()}</span>
-          <span className="grow"><span className="strong block">{a.name}</span><span className="muted small">{a.agent}, {formatSchedule(a.when).replace(/^[EW]/, (c) => c.toLowerCase())}</span></span>
+          <span className="grow"><span className="strong block">{a.name}</span><span className="muted small">{a.agent}, {inSentence(a.when)}</span></span>
           <span className="muted when">{a.state === 'paused' ? 'Paused' : a.nextAt ? noComma(formatWhen(a.nextAt)) : 'Scheduler off'}</span>
           <span style={{ width: 96 }}>{a.running ? <Badge>Working</Badge> : a.last ? <StatusBadge status={a.last.result} /> : <Badge>Never run</Badge>}</span>
           <ChevronDown aria-hidden className="muted" />

@@ -40,6 +40,8 @@ export interface MockOptions {
 }
 
 const MIN_PASSWORD = 10;
+const MAX_TRIES = 5;
+const LOCK_SECONDS = 30;
 const copy = <T,>(value: T): T => structuredClone(value);
 const NOT_CONNECTED = 'Orchestrator isn’t connected to its engine yet, so no agent can work.';
 
@@ -51,6 +53,8 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   let controls = { ...CONTROLS };
   let counter = 0;
   const nextId = (prefix: string) => `${prefix}-${++counter}`;
+  let wrongTries = 0;
+  let lockedUntil = 0;
 
   /** Every run in progress. Calling `stop` ends its waiting straight away. */
   const running = new Map<string, Run>();
@@ -60,9 +64,10 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   const wait = () => sleep(latency());
   const me = () => {
     const person = db.people.find((p) => p.id === db.currentUserId);
-    if (!person) throw new ApiError('no-account', 'This computer has no account yet.');
+    if (!person) throw db.people.length ? new ApiError('signed-out', 'You are logged out. Log in to carry on.') : new ApiError('no-account', 'This computer has no account yet.');
     return person;
   };
+  const lockedFor = () => Math.max(0, Math.ceil((lockedUntil - now().getTime()) / 1000));
   const iso = () => now().toISOString();
 
   function log(type: Entry['type'], what: string, detail = '', { who = me().name, result = 'Done' as Entry['result'] } = {}) {
@@ -75,8 +80,10 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     if (!value) throw new ApiError('not-found', `This ${what} is no longer here. Nothing was changed.`);
     return value;
   }
+  /** The mock has one password for everyone. */
+  const isPassword = (password: string) => (db.password === undefined ? password.length >= MIN_PASSWORD : password === db.password);
   function checkPassword(password: string, safe: string) {
-    if (db.password === undefined ? password.length < MIN_PASSWORD : password !== db.password) throw new ApiError('password', `That password isn’t right. ${safe} Try again.`);
+    if (!isPassword(password)) throw new ApiError('password', `That password isn’t right. ${safe} Try again.`);
   }
   function needAdministrator() {
     if (!canAdminister(me().role)) throw new ApiError('not-allowed', 'Only an administrator can change this. Nothing was changed.');
@@ -281,6 +288,8 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
 
   async function* runAutomationNow(id: string): AsyncGenerator<RunEvent> {
     await wait();
+    // Whoever started it may have logged out by now, or before it ends.
+    const starter = me().name;
     const a = findAutomation(id);
     if (a.runs.some((r) => r.result === 'Working')) throw forbidden(`${a.name} is already running.`);
     const agent = findAgent(a.agentId);
@@ -296,7 +305,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       Object.assign(record, { result, reason, seconds: Math.max(1, Math.round((now().getTime() - started) / 1000)) });
       session.turns.push({ runId, title: a.name, input, end: copy(event) });
       session.status = result;
-      log('Automations', { Done: `Ran ${a.name}`, Failed: `${a.name} failed`, Stopped: `Stopped ${a.name}` }[result], reason ?? `${me().name} started it with Run now.`, { result });
+      log('Automations', { Done: `Ran ${a.name}`, Failed: `${a.name} failed`, Stopped: `Stopped ${a.name}` }[result], reason ?? `${starter} started it with Run now.`, { who: starter, result });
       return event;
     };
     try {
@@ -909,6 +918,38 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       Object.assign(db, { workspace, password, currentUserId: id, people: [{ id, name, role: 'Administrator' }] });
       log('Settings', 'Account created', `${workspace} was set up on this computer.`);
     },
+    async loginInfo() {
+      await wait();
+      if (!db.people.length) me();
+      return { workspace: db.workspace, name: db.people.length === 1 ? db.people[0]!.name : undefined, lockedFor: lockedFor() || undefined };
+    },
+    async login(password, name) {
+      await wait();
+      if (!db.people.length) me();
+      const locked = () => new ApiError('locked', 'Too many wrong tries.', lockedFor());
+      if (lockedFor()) throw locked();
+      const typed = name?.trim().toLowerCase();
+      const person = db.people.length === 1 ? db.people[0] : db.people.find((p) => p.name.toLowerCase() === typed);
+      // A name nobody has gets the same answer, so it doesn't show who works here.
+      if (!person || !isPassword(password)) {
+        if (++wrongTries < MAX_TRIES) throw new ApiError('password', 'That password isn’t right. Try again.');
+        wrongTries = 0;
+        lockedUntil = now().getTime() + LOCK_SECONDS * 1000;
+        throw locked();
+      }
+      wrongTries = 0;
+      db.currentUserId = person.id;
+      log('Settings', 'Logged in');
+    },
+    async logout() {
+      await wait();
+      me();
+      for (const run of running.values()) run.stop();
+      // Lets the runs record that they stopped while there is still someone signed in.
+      await sleep(0);
+      log('Settings', 'Logged out');
+      db.currentUserId = '';
+    },
     async *installModel(choice, file) {
       const model = MODELS.find((m) => m.id === choice)!;
       const totalGB = model.sizeGB ?? (file?.size ?? 0) / 1_000_000_000;
@@ -942,6 +983,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       for (const run of running.values()) run.stop();
       db = state;
       controls = { ...CONTROLS };
+      wrongTries = lockedUntil = 0;
     },
   };
   return { api, control };

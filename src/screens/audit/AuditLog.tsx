@@ -75,7 +75,7 @@ export function AuditLog() {
               {report.verify === 'complete' && <div className="push">{saveButton}</div>}
             </div>
             <p className="sr" role="status">{query.data && `${report.entries.length} ${report.entries.length === 1 ? 'entry' : 'entries'} shown`}</p>
-            {report.entries.length > 0 ? <ul className="card list clip" aria-label="History">{report.entries.map((e) => <EntryRow key={e.id} entry={e} advanced={advanced} />)}</ul>
+            {report.entries.length > 0 ? <ul className="glass-flat list" aria-label="History">{report.entries.map((e) => <EntryRow key={e.id} entry={e} advanced={advanced} />)}</ul>
               : filtered ? <EmptyState icon={ScrollText} action={<Button onClick={() => setParams({}, { replace: true })}>Show everything</Button>}>Nothing in the history matches these filters.</EmptyState>
               : <EmptyState icon={ScrollText} action={<Button onClick={verify}>Check again</Button>}>Nothing has been recorded yet.</EmptyState>}
           </>

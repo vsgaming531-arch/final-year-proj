@@ -4,7 +4,7 @@ import { messageOf, type OrchestratorApi } from '../api/OrchestratorApi';
 
 /** Automations started with Run now. They go on while other screens are open. The value says what is happening. */
 export const useAutomationRuns = create<{ running: Record<string, string>; errors: Record<string, string> }>(() => ({ running: {}, errors: {} }));
-export const useAutomationsRunning = () => useAutomationRuns((s) => Object.keys(s.running).length > 0);
+export const useAutomationsRunning = () => useAutomationRuns((s) => Object.keys(s.running).length);
 
 const without = (map: Record<string, string>, id: string) => Object.fromEntries(Object.entries(map).filter(([key]) => key !== id));
 

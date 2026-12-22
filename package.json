@@ -8,9 +8,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:offline": "vitest run src/test/offline.test.ts",
-    "build": "npm run typecheck && npm run test:offline && vite build",
+    "test:contrast": "node scripts/contrast.mjs",
+    "build": "npm run typecheck && npm run test:contrast && npm run test:offline && vite build",
     "preview": "vite preview",
     "e2e": "playwright test",
+    "perf": "playwright test -c playwright.perf.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {
