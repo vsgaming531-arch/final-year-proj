@@ -138,7 +138,7 @@ for (const theme of ['Light', 'Dark'] as const) {
       await page.locator('.who').click();
       await check(page, `rail with the user menu, ${name}, ${theme}`);
     }
-    // At 200% zoom the open sidebar stacks above the page.
+    // At 200% zoom the open sidebar stays beside the page.
     await page.setViewportSize({ width: 512, height: 350 });
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+b');

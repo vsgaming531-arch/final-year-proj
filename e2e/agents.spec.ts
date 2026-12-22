@@ -22,10 +22,10 @@ test('the grid shows what needs you first, then live agents, drafts and the rest
   await expect(page.getByRole('region', { name: 'Updates waiting' })).toBeVisible();
 });
 
-test('the cards are the same size, four across and fewer in a small window', async ({ page }) => {
+test('the cards are the same size, as many across as fit', async ({ page }) => {
   await openState(page, 'Agents: normal');
   const measure = () => grid(page).locator('.agent').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.x), Math.round(r.width), Math.round(r.height)]));
-  for (const [width, columns] of [[1920, 4], [1440, 4], [1024, 3], [640, 2]] as const) {
+  for (const [width, columns] of [[2560, 9], [1920, 6], [1440, 4], [1024, 3], [640, 2]] as const) {
     await page.setViewportSize({ width, height: 900 });
     await still(page);
     const cards = await measure();

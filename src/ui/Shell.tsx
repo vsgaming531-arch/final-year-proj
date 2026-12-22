@@ -13,7 +13,6 @@ function useFocusOnNavigate() {
     if (first.current === pathname) return;
     first.current = '';
     document.getElementById('main')?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
   }, [pathname]);
 }
 

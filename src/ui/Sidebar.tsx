@@ -66,7 +66,7 @@ function useTips(open: boolean) {
       onMouseLeave: hide,
       onFocus: (e: React.FocusEvent) => e.target.matches(':focus-visible') && show(e.target),
       onBlur: hide,
-      onScroll: hide,
+      onScrollCapture: hide,
       onClick: hide,
       onKeyDown: (e: KeyboardEvent) => e.key === 'Escape' && hide(),
     },
@@ -115,10 +115,10 @@ function UserMenu({ open, name, role, working }: { open: boolean; name: string; 
   const closeAndReturn = () => { close(); button.current?.focus(); };
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
 
-  // The menu is fixed to the window, because the list it sits in scrolls and would cut it off.
+  // The menu is fixed to the window, because the sidebar cuts off what is wider than itself.
   const show = () => {
     const box = button.current!.getBoundingClientRect();
-    setPlace({ left: Math.max(12, Math.min(box.left, window.innerWidth - 256)), ...(box.top > 160 ? { bottom: window.innerHeight - box.top + 12 } : { top: box.bottom + 8 }) });
+    setPlace({ left: box.left, bottom: window.innerHeight - box.top + 12 });
   };
   useEffect(() => {
     if (!shown) return;
@@ -129,11 +129,9 @@ function UserMenu({ open, name, role, working }: { open: boolean; name: string; 
     };
     document.addEventListener('pointerdown', onDown);
     window.addEventListener('resize', close);
-    window.addEventListener('scroll', close);
     return () => {
       document.removeEventListener('pointerdown', onDown);
       window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close);
     };
   }, [shown]);
   useEffect(close, [open]);
@@ -197,7 +195,7 @@ export function Sidebar({ open, toggle }: { open: boolean; toggle: () => void })
           {open && <div className="grow"><p className="brand">Orchestrator</p><p className="muted small workspace" title={session?.workspace}>{session?.workspace}</p></div>}
           <button type="button" className="btn btn-q btn-icon toggle" aria-label={label} title={open ? label : undefined} data-tip={open ? undefined : label} aria-expanded={open} aria-keyshortcuts="Control+B" onClick={toggle}><Toggle aria-hidden /></button>
         </div>
-        {NAV.map((item) => <NavItem key={item.to} {...item} open={open} />)}
+        <div className="nav-list">{NAV.map((item) => <NavItem key={item.to} {...item} open={open} />)}</div>
         <div className="nav-end">
           {working > 0 && <StopAllButton open={open} />}
           <NavItem to="/settings" name="Settings" icon={SlidersHorizontal} open={open} />

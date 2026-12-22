@@ -7,11 +7,14 @@ interface Preferences {
   theme: ThemeChoice;
   reduceMotion: boolean;
   reduceTransparency: boolean;
+  /** Whether the window filled the screen when it was last used. */
+  fullScreen: boolean;
   /** Left out until the person chooses, so the width of the window decides. */
   sidebar?: 'shown' | 'hidden';
   setTheme: (theme: ThemeChoice) => void;
   setReduceMotion: (on: boolean) => void;
   setReduceTransparency: (on: boolean) => void;
+  setFullScreen: (on: boolean) => void;
   setSidebar: (sidebar: 'shown' | 'hidden') => void;
 }
 /** Kept between visits. */
@@ -21,9 +24,11 @@ export const usePreferences = create<Preferences>()(
       theme: 'light',
       reduceMotion: false,
       reduceTransparency: false,
+      fullScreen: false,
       setTheme: (theme) => set({ theme }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       setReduceTransparency: (reduceTransparency) => set({ reduceTransparency }),
+      setFullScreen: (fullScreen) => set({ fullScreen }),
       setSidebar: (sidebar) => set({ sidebar }),
     }),
     { name: 'orchestrator-preferences' },

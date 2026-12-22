@@ -12,6 +12,7 @@ import { ReviewAgent } from './screens/review/ReviewAgent';
 import { Sessions } from './screens/sessions/Sessions';
 import { Settings } from './screens/settings/Settings';
 import { Welcome } from './screens/welcome/Welcome';
+import { useFullScreenKeys } from './state/fullscreen';
 import { usePreferences } from './state/ui';
 import { LinkButton } from './ui/basics';
 import { Page, Shell } from './ui/Shell';
@@ -47,6 +48,7 @@ function NotFound() {
 
 export function App() {
   useTheme();
+  useFullScreenKeys();
   return (
     <>
       <div className="orc-backdrop" aria-hidden />

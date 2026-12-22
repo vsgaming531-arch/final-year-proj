@@ -183,13 +183,16 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .cols>.wide{flex:999 1 480px;min-width:0}
 .orc .cols>.narrow{flex:1 1 340px;min-width:0}
 .orc .halves{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:24px;align-items:start}
-.orc .page{flex:1;min-width:0;display:flex;flex-direction:column;gap:24px;padding:32px max(32px,calc((100% - 1160px)/2))}
-.orc .page.slim{padding:24px max(32px,calc((100% - 800px)/2));gap:20px}
+.orc .page{flex:1;min-width:0;display:flex;flex-direction:column;gap:24px;padding:32px;position:relative}
+/* A conversation is read line by line, so it keeps to a column in the middle. */
+.orc .page.slim{padding:24px max(32px,calc((100% - 880px)/2)) 32px;gap:20px}
+@media (min-width:1600px){.orc .page:not(.slim){padding-left:48px;padding-right:48px}}
 .orc .page>*{flex-shrink:0}
 .orc .page>section+section,.orc .page>.setting+.setting{margin-top:8px}
 
-/* App shell: two panes with the backdrop showing between them. The main panel scrolls inside, so its edges stay in place. */
-.orc .app{display:grid;grid-template-columns:224px minmax(0,1fr);gap:12px;height:100vh;padding:12px;transition:grid-template-columns 180ms ease-out}
+/* App shell: two panes with the backdrop showing between them. They fill the window, and only the main panel scrolls, inside itself. */
+html.orc,.orc body,.orc #root{height:100%;overflow:hidden}
+.orc .app{display:grid;grid-template-columns:224px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px;height:100vh;height:100dvh;padding:12px;transition:grid-template-columns 180ms ease-out}
 .orc .app.rail{grid-template-columns:72px minmax(0,1fr)}
 .orc .app.solo{grid-template-columns:minmax(0,1fr)}
 /* Above the main panel, so a label in the rail and the user menu can reach over it. */
@@ -198,7 +201,9 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .top{flex:none;min-height:56px;padding:6px 6px 6px 24px;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
 .orc .panel{flex:1;min-height:0;display:flex}
 .orc .panel>.page{overflow-y:auto;border-radius:inherit;scrollbar-width:thin}
-.orc .nav{display:flex;flex-direction:column;gap:4px;height:100%;padding:16px 12px;overflow:hidden auto;scrollbar-width:thin;border-radius:inherit;white-space:nowrap}
+.orc .nav{display:flex;flex-direction:column;gap:4px;height:100%;padding:16px 12px;overflow:hidden;border-radius:inherit;white-space:nowrap}
+/* In a low window the screens scroll between the name and the person, which both stay in sight. The extra padding leaves room for focus rings. */
+.orc .nav-list{display:flex;flex-direction:column;flex:1;gap:4px;min-height:0;margin:-6px -12px 0;padding:6px 12px;overflow:hidden auto;scrollbar-width:thin}
 .orc .nav-head{display:flex;flex:none;align-items:flex-start;gap:4px;min-height:48px;margin-bottom:12px;padding-left:12px}
 .orc .nav .brand{font-size:18px;line-height:24px;font-weight:600}
 .orc .nav .workspace,.orc .agent-work{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
@@ -206,7 +211,7 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .nav a{display:flex;align-items:center;flex:none;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;color:var(--g-text);text-decoration:none;font-weight:500;transition:background-color 160ms}
 .orc .nav a:hover{background:var(--g-sunk)}
 .orc .nav a[aria-current="page"]{background:var(--g-on);color:var(--accent);font-weight:600}
-.orc .nav .nav-end{margin-top:auto;display:flex;flex-direction:column;gap:4px;padding-top:4px}
+.orc .nav .nav-end{flex:none;display:flex;flex-direction:column;gap:4px;padding-top:4px}
 .orc .stop{justify-content:flex-start;gap:12px;padding:0 11px;margin-bottom:4px}
 .orc .who-line{padding-top:8px;border-top:1px solid var(--glass-line)}
 .orc .nav .who{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:4px 8px;border:0;border-radius:10px;background:none;line-height:1.35;text-align:left;white-space:normal;overflow-wrap:anywhere;transition:background-color 160ms}
@@ -223,23 +228,11 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .user-menu [role=menuitem]:hover{background:var(--g-sunk)}
 .orc .avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--g-sunk);font-size:14px;font-weight:600;flex:none}
 /* Logging in: one pane in the middle of the backdrop. */
-.orc .app.login{place-items:center;grid-template-columns:minmax(0,1fr);height:auto;min-height:100vh}
+.orc .app.login{align-content:safe center;justify-items:center;grid-template:auto/minmax(0,1fr);overflow-y:auto;scrollbar-width:thin}
 .orc .login-card{width:min(400px,100%);padding:32px}
-/* In a small window, or at 200% zoom, the whole page scrolls. The open sidebar stacks above it, and the rail stays beside it. */
-@media (max-width:799.98px),(max-height:479.98px){
-.orc .app{height:auto;min-height:100vh}
-.orc .app:not(.rail,.login){display:flex;flex-direction:column}
-.orc .side{flex:none}
-.orc .rail .side{position:sticky;top:12px;height:calc(100vh - 24px)}
-.orc .panel>.page{overflow-y:visible}
-.orc .app:not(.rail) .nav{height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:8px 12px}
-.orc .app:not(.rail) .nav-head{flex-basis:100%;margin:0}
-.orc .app:not(.rail) .nav-end{margin:0;padding:0;flex-direction:row;flex-wrap:wrap;align-items:center}
-.orc .app:not(.rail) .stop{margin:0}
-.orc .app:not(.rail) .who-line{border:0;padding:0}
-}
+/* In a small window, or at 200% zoom, only the space around things gets smaller. */
 @media (max-width:799.98px){
-.orc .page,.orc .page.slim{padding:24px 16px}
+.orc .page,.orc .page.slim{padding:24px 16px 32px}
 .orc .row{flex-wrap:wrap;padding:8px 16px}
 }
 
@@ -283,6 +276,7 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .chip-btn:hover{border-color:var(--accent)}
 .orc .chip-btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .orc .drawer.wide{width:min(680px,calc(100% - 24px))}
+@media (min-width:1600px){.orc .pairs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:1199.98px){.orc .tile{padding:16px}.orc .strip .tile-value{font-size:20px;line-height:28px}}
 @media (max-width:799.98px){
 .orc .meters,.orc .pairs{grid-template-columns:minmax(0,1fr)}

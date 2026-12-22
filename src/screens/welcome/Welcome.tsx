@@ -35,7 +35,7 @@ function AccountStep({ onDone }: { onDone: () => void }) {
     if (!Object.values(found).some(Boolean) && (await create.go())) onDone();
   };
   return (
-    <div className="halves" style={{ gap: '48px 80px', alignItems: 'center' }}>
+    <div className="halves" style={{ gap: '48px 80px', alignItems: 'center', width: '100%', maxWidth: 1160, margin: '0 auto' }}>
       <form className="stack g24" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="stack g8"><h1>Welcome. Let’s set up your account.</h1><p className="muted">Your account stays on this computer. You don’t need an email address.</p></div>
         <TextField label="Your name" autoComplete="name" maxLength={MAX_NAME} value={name} error={errors.name} onChange={(e) => setName(e.target.value)} />

@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { useAction, useQuery, useSession } from '../../api/hooks';
 import { ROLES, type Role, type SettingsChange } from '../../domain/types';
 import { canAdminister, plural } from '../../domain/words';
+import { setFullScreen, useFullScreen } from '../../state/fullscreen';
 import { showToast, usePreferences, type ThemeChoice } from '../../state/ui';
 import { ActionError, Badge, Button, LoadError, Loading, Segmented, SelectField, Switch, TextField } from '../../ui/basics';
 import { FileButton } from '../../ui/files';
@@ -23,6 +24,7 @@ function Section({ id, title, text, action, children }: { id: string; title: str
 export function Settings() {
   const settings = useQuery((api) => api.settings());
   const session = useSession().data;
+  const fullScreen = useFullScreen((s) => s.on);
   const change = useAction((api, c: SettingsChange) => api.changeSettings(c));
   const { theme, setTheme, reduceMotion, setReduceMotion, reduceTransparency, setReduceTransparency } = usePreferences();
   const [advanced, setAdvanced] = useState(false);
@@ -88,6 +90,7 @@ export function Settings() {
               <Segmented<ThemeChoice> label="Theme" value={theme} onChange={setTheme} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div>
             <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Reduce motion</span><span className="muted small">Turns off fades and slides</span></span><Switch hideLabel label="Reduce motion" on={reduceMotion} onChange={setReduceMotion} /></div>
             <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong block">Reduce transparency</span><span className="muted small">Makes every panel solid</span></span><Switch hideLabel label="Reduce transparency" on={reduceTransparency} onChange={setReduceTransparency} /></div>
+            <div className="row" style={{ minHeight: 68 }}><span className="grow strong">Full screen (F11)</span><Switch hideLabel label="Full screen (F11)" on={fullScreen} onChange={(on) => void setFullScreen(on)} /></div>
           </Section>
           <Section id="storage" title="Storage" text="Files that agents remove go to the recycle folder first.">
             <div className="row" style={{ minHeight: 64 }}><span className="grow"><span className="strong block">Recycle folder</span><span className="muted small">{s.storage.recycleFiles === 0 ? 'Empty' : `${s.storage.recycleSize}, ${plural(s.storage.recycleFiles, 'file')}`}</span></span>
