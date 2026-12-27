@@ -7,7 +7,7 @@ import { formatCount } from '../../domain/words';
 import { canKeepAwake, useAwake } from '../../state/awake';
 import { ActionError, Badge, Button, Switch, type Tone } from '../../ui/basics';
 
-interface Rows {
+export interface Rows {
   s: Settings;
   admin: boolean;
   busy: boolean;
@@ -46,7 +46,6 @@ export function FallbackRows({ s, admin, busy, apply }: Rows) {
             : <span>{backup?.name ?? 'Not chosen'}</span>}
         </Row>
       )}
-      <CheckRows />
     </>
   );
 }
@@ -54,7 +53,7 @@ export function FallbackRows({ s, admin, busy, apply }: Rows) {
 const RESULT: Record<SystemCheck['status'], [Tone, string]> = { checking: ['neutral', 'Checking'], ok: ['ok', 'Works'], problem: ['bad', 'Problem'], unknown: ['warn', 'Not checked'] };
 
 /** Tries the engine, the memory, the disk and every model, one after the other. */
-function CheckRows() {
+export function CheckRows() {
   const api = useApi();
   const [checks, setChecks] = useState<SystemCheck[]>([]);
   const [busy, setBusy] = useState(false);

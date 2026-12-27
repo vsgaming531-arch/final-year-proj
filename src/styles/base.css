@@ -193,7 +193,7 @@ radial-gradient(50vw 50vh at 60% 100%,var(--bd-glow-c) 0%,transparent 70%)}
 .orc .page.slim{padding:24px max(32px,calc((100% - 880px)/2)) 32px;gap:20px}
 @media (min-width:1600px){.orc .page:not(.slim){padding-left:48px;padding-right:48px}}
 .orc .page>*{flex-shrink:0}
-.orc .page>section+section,.orc .page>.setting+.setting{margin-top:8px}
+.orc .page>section+section{margin-top:8px}
 
 /* App shell: two panes with the backdrop showing between them. They fill the window, and only the main panel scrolls, inside itself. */
 html.orc,.orc body,.orc #root{height:100%;overflow:hidden}
@@ -341,11 +341,32 @@ html.orc,.orc body,.orc #root{height:100%;overflow:hidden}
 .orc .bubble{padding:14px 18px;border-radius:16px;background:var(--g-sunk);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .orc .answer{font-size:16px;line-height:1.6;display:flex;flex-direction:column;gap:14px}
 .orc .drop.over{border-color:var(--accent);background:var(--accent-soft)}
-.orc .setting{display:flex;flex-wrap:wrap;gap:12px 40px}
-.orc .setting>.about{flex:1 1 220px}
-.orc .setting>.list{flex:3 1 560px;min-width:0}
-.orc .setting h2{font-size:18px}
-@media (max-width:799.98px){.orc .drop,.orc .hint,.orc .msg,.orc .composer{flex-wrap:wrap}.orc .msg>.grow{flex-basis:200px}.orc .setting>.list{flex-basis:100%}.orc .steps li+li::before{width:12px}.orc .facts{grid-template-columns:1fr}.orc .btn{white-space:normal}}
+/* Settings: a menu that stays in sight, and one page beside it. The width of the panel decides, not the window. */
+.orc .page:has(>.set){container-type:inline-size}
+.orc .set{display:grid;grid-template-columns:232px minmax(0,1fr);flex:1 0 auto}
+.orc .set-menu{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;gap:16px;padding-right:20px}
+.orc .set-menu .find,.orc .set-menu .find .field{width:100%;max-width:none}
+.orc .set-menu ul{display:flex;flex-direction:column;gap:2px;list-style:none}
+.orc .set-menu li.gap{margin-top:14px}
+.orc .set-menu a{display:flex;align-items:center;gap:12px;min-height:44px;padding:4px 12px;border-radius:10px;color:var(--g-text);text-decoration:none;font-weight:500;line-height:1.3;transition:background-color 160ms}
+.orc .set-menu a:hover{background:var(--g-sunk)}
+.orc .set-menu a[aria-current="page"]{background:var(--g-on);color:var(--accent);font-weight:600}
+.orc .set-page{display:flex;flex-direction:column;gap:32px;min-width:0;padding-left:32px;border-left:1px solid var(--glass-line)}
+.orc .set-page>header h2{font-size:28px;line-height:1.25;letter-spacing:-.01em}
+.orc .set-page>header p{margin-top:4px}
+.orc .set-group{display:flex;flex-direction:column;gap:12px}
+.orc .set-group>.cluster{min-height:28px}
+.orc .set-group h3:focus{outline:none}
+.orc .set-group:has(>.cluster h3:focus)>.list{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.orc .set kbd{padding:4px 10px;border:1px solid var(--g-field);border-radius:8px;background:var(--g-well);font:500 14px/1.4 inherit;font-family:inherit}
+@container (max-width:719.98px){
+.orc .set{grid-template-columns:minmax(0,1fr);gap:24px}
+.orc .set-menu{position:static;padding-right:0}
+.orc .set-menu nav ul:not(:has(.small)){flex-direction:row;flex-wrap:wrap}
+.orc .set-menu li.gap{margin-top:0}
+.orc .set-page{padding-left:0;border-left:0}
+}
+@media (max-width:799.98px){.orc .drop,.orc .hint,.orc .msg,.orc .composer{flex-wrap:wrap}.orc .msg>.grow{flex-basis:200px}.orc .steps li+li::before{width:12px}.orc .facts{grid-template-columns:1fr}.orc .btn{white-space:normal}}
 
 /* Agents: a grid of cards. Each one is a single button, so its ring is drawn around the whole card. */
 .orc .find{position:relative;display:flex;align-items:center;border-radius:10px;border-color:var(--g-field)}

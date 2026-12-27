@@ -11,6 +11,7 @@ import { resetChat, startRun } from '../../state/chat';
 import { resetReading } from '../../state/documents';
 import { hideToast, usePreferences, useToasts, type ThemeChoice } from '../../state/ui';
 import { Button, Segmented } from '../../ui/basics';
+import { PAGES } from '../settings/pages';
 import { KitchenSink } from './KitchenSink';
 
 const REPORT = { docId: 'report-14', name: 'Inspection-report-14.pdf' };
@@ -106,6 +107,7 @@ export const SCENARIOS: Scenario[] = [
   { name: 'Settings: changed by someone else', to: '/settings', role: 'Administrator', set: { editedElsewhere: true } },
   { name: 'Settings: a model can’t run', to: '/settings?show=model-fallback', role: 'Administrator', set: { brokenModel: 'General assistant' } },
   { name: 'Settings: administrator', to: '/settings', role: 'Administrator' },
+  ...PAGES.slice(1).map(({ id, name }): Scenario => ({ name: `Settings: ${name}`, to: `/settings?page=${id}`, role: 'Administrator' })),
   ...lists('Settings', '/settings', 'settings', false),
 ];
 

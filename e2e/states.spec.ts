@@ -1,4 +1,4 @@
-import { check, expect, openState, PASSWORD, settled, still, test } from './fixtures';
+import { check, expect, openState, PASSWORD, settled, still, test, settingsPage } from './fixtures';
 
 const SHARDS = 9;
 for (const theme of ['Light', 'Dark'] as const) {
@@ -82,9 +82,11 @@ for (const theme of ['Light', 'Dark'] as const) {
     await expect(page.getByText('History is complete')).toBeVisible();
     await check(page, 'verified');
     await openState(page, 'Settings: administrator', theme);
+    await settingsPage(page, 'Files and storage');
     await page.getByRole('button', { name: 'Empty now' }).click();
     await check(page, 'empty recycle folder');
     await page.keyboard.press('Escape');
+    await settingsPage(page, 'Access');
     await page.getByRole('button', { name: 'Add a folder' }).click();
     await page.getByRole('button', { name: 'Add this folder' }).click();
     await check(page, 'add a folder');
@@ -145,7 +147,7 @@ test('component page', async ({ page }) => {
 for (const [label, width, height] of [['at the minimum size', 1024, 700], ['at 200% zoom', 512, 350]] as const) {
   test(`nothing is cut off ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    for (const name of ['Home: approver', 'Chat: answer ready', 'Chat: preview changes', 'Documents: normal', 'Documents: duplicate', 'Automations: normal', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Worktrees: changes opened', 'Agents: updates waiting', 'Agents: agent opened', 'Review: high risk', 'Audit log: normal', 'Audit log: tampered', 'Settings: administrator', 'Create an agent: normal', 'Chat: activity shown', 'Chat: program for an administrator', 'Skills: suggested', 'Skills: draft', 'Technical logs: normal']) {
+    for (const name of ['Home: approver', 'Chat: answer ready', 'Chat: preview changes', 'Documents: normal', 'Documents: duplicate', 'Automations: normal', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Worktrees: changes opened', 'Agents: updates waiting', 'Agents: agent opened', 'Review: high risk', 'Audit log: normal', 'Audit log: tampered', 'Settings: administrator', 'Settings: Models', 'Settings: How agents work', 'Settings: Access', 'Settings: Backup and transfer', 'Create an agent: normal', 'Chat: activity shown', 'Chat: program for an administrator', 'Skills: suggested', 'Skills: draft', 'Technical logs: normal']) {
       await openState(page, name);
       await settled(page, name);
       if (name === 'Skills: suggested') await expect(page.getByRole('button', { name: 'Suggested' })).toBeVisible();

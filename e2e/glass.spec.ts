@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { check, expect, openState, openWithSamples, PASSWORD, settled, still, test } from './fixtures';
+import { check, expect, openState, openWithSamples, PASSWORD, settled, still, test, settingsPage } from './fixtures';
 
 type Saved = { theme?: 'light' | 'dark' | 'system'; reduceMotion?: boolean; reduceTransparency?: boolean };
 /** Starts the app with these choices already saved in Settings. */
@@ -42,7 +42,8 @@ for (const theme of ['Light', 'Dark'] as const) {
 
 test('Reduce transparency makes every surface solid and is remembered', async ({ page }) => {
   await openWithSamples(page, '/settings');
-  await expect(page.getByRole('heading', { name: 'Shift logs 412 files' })).toBeVisible();
+  await settingsPage(page, 'Appearance');
+  await expect(page.getByRole('heading', { name: 'Effects' })).toBeVisible();
   await still(page);
   const before = await look(page);
   expect(before.filters.some((f) => f.includes('blur'))).toBe(true);

@@ -41,6 +41,8 @@ export async function settled(page: Page, name = '') {
 }
 /** Goes to an address without a refresh, because a refresh empties the app. */
 export const moveTo = (page: Page, path: string) => page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, path);
+/** Opens one page of Settings with its menu. */
+export const settingsPage = (page: Page, name: string) => page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name }).click();
 /** Loads the sample data with the /dev page, then opens a screen. */
 export async function openWithSamples(page: Page, path: string) {
   await openState(page, 'Home: normal');

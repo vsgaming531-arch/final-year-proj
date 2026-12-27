@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { check, expect, moveTo, openState, openWithSamples, PASSWORD, settled, signInAs, still, test } from './fixtures';
+import { check, expect, moveTo, openState, openWithSamples, PASSWORD, settled, signInAs, still, test, settingsPage } from './fixtures';
 
 /** What the sample report says. None of it may appear where the work of an agent is listed. */
 const CONTENTS = /82|75 °C|bearing|coupling|bolts|running hot|needs? action/i;
@@ -339,6 +339,7 @@ test('the rule for programs decides whether Chat asks', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
 
   await nav(page, 'Settings');
+  await settingsPage(page, 'Access');
   await page.getByLabel('When an agent wants to run a program').selectOption('Never allow');
   await expect(messages(page)).toContainText('Agents can’t run programs any more.');
   await ask();
@@ -350,6 +351,8 @@ test('the rule for programs decides whether Chat asks', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Always allow this' })).toHaveCount(0);
   await nav(page, 'Settings');
+  await settingsPage(page, 'Access');
+  await expect(page.getByRole('heading', { name: 'Folder access' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Allowed programs' })).toHaveCount(0);
 });
 
@@ -407,9 +410,9 @@ test('a draft someone else changed isn’t overwritten', async ({ page }) => {
 
 test('a setting someone else changed isn’t overwritten', async ({ page }) => {
   await openState(page, 'Settings: changed by someone else');
+  await settingsPage(page, 'Files and storage');
   const suggest = page.getByRole('switch', { name: 'Let agents suggest better instructions' });
   const keep = page.getByRole('switch', { name: 'Save files from Chat' });
-  await expect(suggest).not.toBeChecked();
   const was = await keep.isChecked();
   await keep.click();
   const dialog = page.getByRole('alertdialog', { name: CHANGED });
@@ -418,8 +421,10 @@ test('a setting someone else changed isn’t overwritten', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Keep mine as a copy' }).click();
   expect(await readFile(await (await saved).path(), 'utf8')).toContain(`Save files from Chat: ${was ? 'Off' : 'On'}`);
   // The other change is there, and this one isn't.
-  await expect(suggest).toBeChecked();
   await expect(keep).toBeChecked({ checked: was });
+  await settingsPage(page, 'How agents work');
+  await expect(suggest).toBeChecked();
+  await settingsPage(page, 'Files and storage');
   await keep.click();
   await expect(keep).toBeChecked({ checked: !was });
 });
@@ -466,6 +471,7 @@ for (const theme of ['Light', 'Dark'] as const) {
     await check(page, 'skill tested');
     await openState(page, 'Settings: administrator', theme);
     await page.getByRole('radio', { name: 'Face 3' }).check();
+    await settingsPage(page, 'Access');
     await page.getByRole('button', { name: 'Add a program' }).click();
     await page.getByRole('button', { name: 'Add this program' }).click();
     await check(page, 'add a program');

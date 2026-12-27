@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
-import { check, expect, openState, openWithSamples, settled, still, test } from './fixtures';
+import { check, expect, openState, openWithSamples, settled, still, test, settingsPage } from './fixtures';
 
 const SIZES = [[1024, 700], [1366, 768], [1920, 1080], [2560, 1440]] as const;
 /** A conversation and the forms keep a comfortable width. Everything else is as wide as the panel. */
-const FULL = ['Home: approver', 'Documents: normal', 'Agents: updates waiting', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Audit log: normal', 'Settings: administrator', 'Review: high risk', 'Skills: normal', 'Technical logs: normal'];
+const FULL = ['Home: approver', 'Documents: normal', 'Agents: updates waiting', 'Automations: failing', 'Sessions: every kind', 'Worktrees: waiting for approval', 'Audit log: normal', 'Settings: administrator', 'Settings: Access', 'Review: high risk', 'Skills: normal', 'Technical logs: normal'];
 const NARROW = ['Chat: answer ready', 'Create an agent: normal'];
 
 const layout = (page: Page) => page.evaluate(() => {
@@ -96,6 +96,7 @@ test('in a low window the screens in the sidebar scroll, and the person stays in
 
 test('F11 fills the screen, Esc leaves it, and Esc closes a dialog first', async ({ page }) => {
   await openState(page, 'Settings: administrator');
+  await settingsPage(page, 'Appearance');
   const full = () => page.evaluate(() => document.fullscreenElement !== null);
   const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('orchestrator-preferences')!).state.fullScreen);
   const toggle = page.getByRole('switch', { name: 'Full screen (F11)' });
@@ -110,7 +111,12 @@ test('F11 fills the screen, Esc leaves it, and Esc closes a dialog first', async
   await page.keyboard.press('Escape');
   await expect(page.locator('.user-menu')).toHaveCount(0);
   await expect(toggle).toBeChecked();
-  await page.getByRole('button', { name: 'Add an app' }).click();
+  // The first Esc only clears the search.
+  await page.getByLabel('Search settings').fill('theme');
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Search settings')).toHaveValue('');
+  await expect(toggle).toBeChecked();
+  await page.keyboard.press('Control+Shift+Space');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -133,17 +139,20 @@ test('the desktop window starts the way it was left', async ({ page }) => {
   });
   const asked = () => page.evaluate(() => (window as unknown as { asked: boolean[] }).asked);
   await openWithSamples(page, '/settings');
+  await settingsPage(page, 'Appearance');
   expect(await asked()).toEqual([]);
   await page.keyboard.press('F11');
   await expect(page.getByRole('switch', { name: 'Full screen (F11)' })).toBeChecked();
   expect(await asked()).toEqual([true]);
   await page.reload();
   await openWithSamples(page, '/settings');
+  await settingsPage(page, 'Appearance');
   await expect(page.getByRole('switch', { name: 'Full screen (F11)' })).toBeChecked();
   expect(new Set(await asked())).toEqual(new Set([true]));
   await page.keyboard.press('Escape');
   await expect(page.getByRole('switch', { name: 'Full screen (F11)' })).not.toBeChecked();
   await page.reload();
   await openWithSamples(page, '/settings');
+  await settingsPage(page, 'Appearance');
   expect(await asked()).toEqual([]);
 });

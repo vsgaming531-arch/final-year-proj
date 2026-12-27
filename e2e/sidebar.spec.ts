@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { check, expect, openState, openWithSamples, settled, still, test } from './fixtures';
+import { check, expect, openState, openWithSamples, settled, still, test, settingsPage } from './fixtures';
 
 const widths = (page: Page) => page.evaluate(() => ['.side', '.panel'].map((s) => Math.round(document.querySelector(s)!.getBoundingClientRect().width)));
 const NAMES = ['Home', 'Chat', 'Documents', 'Agents', 'Automations', 'Sessions', 'Audit log', 'Settings'];
@@ -122,6 +122,7 @@ test('the panel widens in 180 ms, and at once when motion is reduced', async ({ 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect((await time())[0]).toBe('none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await settingsPage(page, 'Appearance');
   await page.getByRole('switch', { name: 'Reduce motion' }).click();
   expect((await time())[0]).toBe('none');
 });

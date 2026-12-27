@@ -36,7 +36,7 @@ export function useFullScreenKeys() {
         if (!e.repeat) void setFullScreen(!on);
       }
       // Esc first closes what is open on the screen.
-      if (e.key === 'Escape' && on && !document.querySelector('.scrim,.user-menu,.popover-panel,.tip')) void setFullScreen(false);
+      if (e.key === 'Escape' && on && !document.querySelector('.scrim,.user-menu,.popover-panel,.tip,.set-menu input:not(:placeholder-shown)')) void setFullScreen(false);
     };
     // A browser can also leave by itself.
     const onChange = () => { if (!desktop()) report(document.fullscreenElement !== null); };

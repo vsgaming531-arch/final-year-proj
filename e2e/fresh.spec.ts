@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
-import { ACCOUNT, check, expect, firstRun, settled, test } from './fixtures';
+import { ACCOUNT, check, expect, firstRun, settled, test, settingsPage } from './fixtures';
 
 const SAMPLE = /akaza|Pump House|Meena|Arun|Kavitha|Inspection-report|Scan summariser|Shift handover/i;
 
 /** Every screen, what it says when it is empty, and the one thing to do next. */
-const SCREENS: { name: string; tab?: string; says: string; action?: string; role?: 'link' | 'button' }[] = [
+const SCREENS: { name: string; tab?: string; page?: string; says: string; action?: string; role?: 'link' | 'button' }[] = [
   { name: 'Home', says: 'Nothing needs you right now.', action: 'Start a chat', role: 'link' },
   { name: 'Chat', says: 'Start a new chat', action: 'Attach a file', role: 'button' },
   { name: 'Documents', says: 'Drop your first document here', action: 'Choose files', role: 'button' },
@@ -13,7 +13,9 @@ const SCREENS: { name: string; tab?: string; says: string; action?: string; role
   { name: 'Sessions', says: 'No sessions yet.', action: 'Start a chat', role: 'link' },
   { name: 'Sessions', tab: 'Worktrees', says: 'No worktrees.', action: 'Start a chat', role: 'link' },
   { name: 'Audit log', says: 'History is complete' },
-  { name: 'Settings', says: 'No folders yet' },
+  { name: 'Settings', says: 'Display name' },
+  { name: 'Settings', page: 'Models', says: 'General assistant' },
+  { name: 'Settings', page: 'Access', says: 'No folders yet' },
 ];
 
 /** Reads everything on the page, also what only a screen reader or a field shows. */
@@ -32,8 +34,9 @@ for (const theme of ['light', 'dark'] as const) {
     await firstRun(page);
 
     for (const s of SCREENS) {
-      const where = `${s.tab ?? s.name}, ${theme}`;
+      const where = `${s.tab ?? s.page ?? s.name}, ${theme}`;
       await page.getByRole('link', { name: s.name, exact: true }).click();
+      if (s.page) await settingsPage(page, s.page);
       if (s.tab) await page.getByRole('tab', { name: s.tab }).click();
       await settled(page);
       const main = page.getByRole('main');

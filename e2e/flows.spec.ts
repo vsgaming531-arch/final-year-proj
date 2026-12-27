@@ -1,4 +1,4 @@
-import { expect, firstRun, openState, openWithSamples, PASSWORD, settled, signInAs, test } from './fixtures';
+import { expect, firstRun, openState, openWithSamples, PASSWORD, settled, signInAs, test, settingsPage } from './fixtures';
 
 test('first run makes one administrator and ends on an empty Home', async ({ page }) => {
   await page.goto('/');
@@ -35,6 +35,7 @@ test('work a person adds shows up, and nothing is made up', async ({ page }) => 
   };
   // Folder access is needed before an agent can open a folder.
   await nav('Settings');
+  await settingsPage(page, 'Access');
   await page.getByRole('button', { name: 'Add a folder' }).click();
   await page.getByLabel('Folder name').fill('Plans');
   await page.getByRole('button', { name: 'Add this folder' }).click();
@@ -240,6 +241,7 @@ test('approve a safe update for all agents', async ({ page }) => {
 
 test('suggestions appear on an agent as a draft', async ({ page }) => {
   await openWithSamples(page, '/settings');
+  await settingsPage(page, 'How agents work');
   await page.getByRole('switch', { name: 'Let agents suggest better instructions' }).click();
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('button', { name: /^Scan summariser/ }).click();
@@ -545,15 +547,18 @@ test('tampering is named and the entry is marked', async ({ page }) => {
 
 test('only administrators can change folder access', async ({ page }) => {
   await openState(page, 'Settings: normal');
+  await settingsPage(page, 'Access');
   await expect(page.getByRole('heading', { name: 'Shift logs 412 files' })).toBeVisible();
   await expect(page.getByLabel('Sensitivity of Shift logs')).toHaveCount(0);
   await openState(page, 'Settings: administrator');
+  await settingsPage(page, 'Access');
   await page.getByLabel('Sensitivity of Shift logs').selectOption('Confidential');
   await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Access for Shift logs is changed.');
 });
 
 test('reduce motion turns off animation', async ({ page }) => {
   await openWithSamples(page, '/settings');
+  await settingsPage(page, 'Appearance');
   await page.getByRole('switch', { name: 'Reduce motion' }).click();
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('button', { name: /^Scan summariser/ }).click();
