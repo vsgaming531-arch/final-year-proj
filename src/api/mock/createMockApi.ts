@@ -1,12 +1,16 @@
 import type {
-  Agent, AttentionItem, AuditFilter, Automation, Dashboard, Doc, DocProgress, Draft, DraftInput, Entry, FolderAccess, LogFilter, LogLine, PendingAction, Review, Risk, Role, RunEvent, RunInput,
+  AccessRule, Agent, AttentionItem, AuditFilter, Automation, Dashboard, Doc, DocProgress, Draft, DraftInput, Entry, FolderAccess, LogFilter, LogLine, Model, PendingAction, Review, Risk, Role, RunEvent, RunInput,
   RunResult, Session, SessionStatus, Settings, SettingsChange, Skill, Step, TestResult, ToolEvent, Usage, UsageRange, Worktree,
 } from '../../domain/types';
 import { BIG_CHANGE } from '../../domain/types';
+import { ConfigProblem, isAgentLimit, isWordLimit, readConfig, writeConfig } from '../../domain/config';
+import { agentLimitText, shortenAnswer, tooBig } from '../../domain/limits';
 import { MODELS } from '../../domain/models';
 import { checkSchedule, nextRun } from '../../domain/schedule';
 import { canAdminister, canApprove, canReadLogs, canRunAlone, formatMB, formatSeconds, formatWhen, listPermissions, localDay, plural, sessionMatches } from '../../domain/words';
 import { ApiError, type OrchestratorApi } from '../OrchestratorApi';
+import { seal, unseal, type BackupData } from './backup';
+import { createLine } from './line';
 import { advancedFor, emptyState, fingerprintOf, redact, slug, type MockAutomation, type MockDoc, type MockSession, type MockSkill, type MockState, type MockWork, type MockWorktree, type RunScenario, type ToolPlan } from './state';
 
 export type ListState = 'normal' | 'empty' | 'loading' | 'error';
@@ -30,10 +34,12 @@ export interface MockControls {
   nextRun: RunScenario | null;
   /** Someone else saves the same record just before the next save. */
   editedElsewhere: boolean;
+  /** The name of a model that doesn't answer. */
+  brokenModel: string | null;
 }
 const CONTROLS: MockControls = {
   system: 'normal', dashboard: 'normal', documents: 'normal', agents: 'normal', automations: 'normal', sessions: 'normal', worktrees: 'normal', audit: 'normal', settings: 'normal',
-  usage: 'normal', skills: 'normal', logs: 'normal', tampered: false, failTest: false, nextRun: null, editedElsewhere: false,
+  usage: 'normal', skills: 'normal', logs: 'normal', tampered: false, failTest: false, nextRun: null, editedElsewhere: false, brokenModel: null,
 };
 
 export interface MockOptions {
@@ -69,6 +75,8 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
 
   /** Every run in progress. Calling `stop` ends its waiting straight away. */
   const running = new Map<string, Run>();
+  /** Runs wait here while as many agents work as Settings allow. */
+  const line = createLine(() => db.settings.limits.agents);
   const decisions = new Map<string, (d: Reply) => void>();
   /** Everyone who watches the technical logs. */
   const watchers = new Set<() => void>();
@@ -196,6 +204,31 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     return { run, carryOn, waitFor, count, report, plan, act };
   }
 
+  // Models --------------------------------------------------------------------
+
+  /** Why a model can't run on this computer. */
+  const modelProblem = (m: Model) => (controls.brokenModel === m.name ? 'It didn’t answer when it was tried.' : db.system ? tooBig(m, db.system.memory.totalGB) : undefined);
+  /** The model that does the work: the chosen one, or the backup when that one can't run. */
+  function pickModel(name?: string): { model?: Model; insteadOf?: { name: string; why: string }; problem?: string } {
+    const { models, fallback } = db.settings;
+    const chosen = models.find((m) => m.name === name) ?? models[0];
+    const why = chosen && modelProblem(chosen);
+    if (!chosen || !why) return { model: chosen };
+    const backup = fallback.on ? models.find((m) => m.id === fallback.modelId) : undefined;
+    if (backup && !modelProblem(backup)) {
+      trace('Warning', 'Engine', `${chosen.name} couldn’t run, so ${backup.name} took over`);
+      return { model: backup, insteadOf: { name: chosen.name, why } };
+    }
+    trace('Error', 'Engine', `${chosen.name} couldn’t run`);
+    return { problem: `${chosen.name} couldn’t run. ${why} ${backup ? 'The backup model couldn’t run either.' : 'Choose a backup model in Settings, so another one can take over.'} Nothing was changed.` };
+  }
+  const switchedTool = (model: Model, { name, why }: { name: string; why: string }): ToolPlan =>
+    ({ doing: `Using ${model.name}, because ${name} couldn’t run`, facts: [{ label: 'Model', value: model.name }, { label: 'Reason', value: why }] });
+  /** What Settings say about every answer. */
+  const asAllowed = (result: RunResult, model?: Model): RunResult =>
+    shortenAnswer(result.kind === 'answer' && model ? { ...result, details: { ...result.details, model: model.name } } : result, db.settings.limits.words);
+  const WAITING: RunEvent = { type: 'steps', steps: [{ doing: 'Waiting for another agent to finish', done: 'Waited for another agent', status: 'now' }] };
+
   // Runs ----------------------------------------------------------------------
 
   /** Files attached while automatic saving is off can be used, but are not in Documents. */
@@ -225,7 +258,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     }
     const here = session;
     Object.assign(here, { at: iso(), status: 'Working', archived: false, resume: undefined });
-    const { run: { whenStopped }, carryOn, waitFor, count, report, plan, act } = beginRun(runId, here);
+    const { run, run: { whenStopped }, carryOn, waitFor, count, report, plan, act } = beginRun(runId, here);
     let ended = false;
     /** Records how the run ended, so the session can be opened again. */
     const end = (event: RunEvent, status: Session['status']): RunEvent => {
@@ -235,7 +268,8 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       count(script?.words(input) ?? 0, status);
       return copy(event);
     };
-    const finish = (result: RunResult) => end({ type: 'result', result }, 'Done');
+    let model: Model | undefined;
+    const finish = (result: RunResult) => end({ type: 'result', result: asAllowed(result, model) }, 'Done');
     const cancel = () => end({ type: 'cancelled' }, 'Stopped');
 
     try {
@@ -244,6 +278,14 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         if (!(await carryOn(latency()))) return yield cancel();
         return yield end({ type: 'failed', reason: `${NOT_CONNECTED} Nothing was changed, and your request is kept in Sessions.` }, 'Failed');
       }
+      const queued = line.isFull();
+      if (queued) yield copy(WAITING);
+      await waitFor(Promise.race([line.enter(runId), whenStopped]));
+      if (queued && run.stopped) return yield cancel();
+      const picked = pickModel(input.model);
+      if (picked.problem) return yield end({ type: 'failed', reason: picked.problem }, 'Failed');
+      model = picked.model;
+      if (model && picked.insteadOf) yield report(plan(switchedTool(model, picked.insteadOf), { working: false }));
       const names = script.steps[scenario];
       const tools = script.tools(scenario, input, db);
       const steps = (current: number): RunEvent => ({
@@ -327,6 +369,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       }
     } finally {
       running.delete(runId);
+      line.leave(runId);
       // The interface stopped listening part way through.
       if (!ended && here.status === 'Working') here.status = 'Stopped';
     }
@@ -408,7 +451,7 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
     const input: RunInput = { text: a.task, agentId: a.agentId };
     const session = newSession({ title: a.name, agentId: agent.id, agent: agent.name, background: true });
     db.sessions.unshift(session);
-    const { count, act } = beginRun(runId, session);
+    const { run, count, waitFor, report, plan, act } = beginRun(runId, session);
     const record: MockAutomation['runs'][number] = { id: runId, at: iso(), result: 'Working', seconds: 0, sessionId: session.id };
     a.runs.unshift(record);
     const end = (event: RunEvent, result: 'Done' | 'Failed' | 'Stopped', reason?: string): RunEvent => {
@@ -424,6 +467,13 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         const reason = whyItFails(a)!;
         return yield end({ type: 'failed', reason }, 'Failed', reason);
       }
+      const queued = line.isFull();
+      if (queued) yield copy(WAITING);
+      await waitFor(Promise.race([line.enter(runId), run.whenStopped]));
+      if (queued && run.stopped) return yield end({ type: 'cancelled' }, 'Stopped');
+      const { model, insteadOf, problem } = pickModel();
+      if (problem) return yield end({ type: 'failed', reason: problem }, 'Failed', problem);
+      if (model && insteadOf) yield report(plan(switchedTool(model, insteadOf), { working: false }));
       const names = db.script.automationSteps;
       const tools = db.script.automationTools(a, db);
       for (let i = 0; i < names.length; i++) {
@@ -432,9 +482,10 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         const reason = i === 1 ? whyItFails(a) : undefined;
         if (reason) return yield end({ type: 'failed', reason }, 'Failed', reason);
       }
-      yield end({ type: 'result', result: db.script.automationAnswer(a, db) }, 'Done');
+      yield end({ type: 'result', result: asAllowed(db.script.automationAnswer(a, db), model) }, 'Done');
     } finally {
       running.delete(runId);
+      line.leave(runId);
       if (record.result === 'Working') Object.assign(record, { result: 'Stopped' });
       if (session.status === 'Working') session.status = 'Stopped';
     }
@@ -611,6 +662,30 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
         needAdministrator();
         settings.documents.keepRemovedDays = change.days;
         return log('Settings', `Set removed documents to be kept for ${change.days} days`);
+      case 'fallback': {
+        needAdministrator();
+        const backup = settings.models.find((m) => m.id === change.modelId);
+        if (change.on && !backup) throw forbidden('Choose a model that is on this computer. Nothing was changed.');
+        settings.fallback = { on: change.on, modelId: backup?.id };
+        return log('Settings', change.on ? `Made ${backup!.name} the backup model` : 'Turned off the backup model');
+      }
+      case 'keepAwake':
+        settings.keepAwake = change.when;
+        return log('Settings', { never: 'Let this computer sleep as usual', working: 'Set this computer to stay awake while agents work', always: 'Set this computer to stay awake' }[change.when]);
+      case 'maxAgents':
+        needAdministrator();
+        if (!isAgentLimit(change.count)) throw forbidden('That number of agents isn’t possible. Nothing was changed.');
+        settings.limits.agents = change.count;
+        line.move();
+        return log('Settings', `Set how many agents work at the same time: ${agentLimitText(change.count)}`);
+      case 'maxWords':
+        needAdministrator();
+        if (!isWordLimit(change.count)) throw forbidden('That length isn’t possible. Nothing was changed.');
+        settings.limits.words = change.count;
+        return log('Settings', change.count ? `Set answers to at most ${change.count} words` : 'Removed the limit on the length of answers');
+      case 'quickEntry':
+        settings.quickEntry = { on: change.on, keys: change.keys };
+        return log('Settings', change.on ? `Set quick entry to ${change.keys}` : 'Turned off quick entry');
       case 'profile': {
         const name = change.name.trim();
         const person = me();
@@ -626,6 +701,74 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
   /** People log in with their name, so two can't share one. */
   function needFreeName(name: string, except?: string) {
     if (db.people.some((p) => p.id !== except && p.name.toLowerCase() === name.trim().toLowerCase())) throw forbidden(`Someone here is already called ${name}. Nothing was changed.`);
+  }
+
+  // Backup and configuration --------------------------------------------------
+
+  /** Everything a backup holds. Work that is going on can't go on after it is restored, so it is saved as stopped. */
+  function backupData(): BackupData {
+    const { script: _script, system: _system, ...rest } = db;
+    const data = copy(rest);
+    data.docs = data.docs.filter((d) => !d.temporary);
+    for (const d of data.docs) if (['queued', 'reading', 'indexing'].includes(d.status)) Object.assign(d, { status: 'attention', problem: 'It was still being read when the backup was made. Read it again.', pagesRead: undefined, indexed: undefined });
+    for (const x of data.sessions) if (x.status === 'Working') x.status = 'Stopped';
+    for (const r of data.automations.flatMap((a) => a.runs)) if (r.result === 'Working') r.result = 'Stopped';
+    return { ...data, madeAt: iso(), counter };
+  }
+  /** Someone has to be an administrator, unless there is nothing here to replace. */
+  const needRestore = () => { if (db.people.length) needAdministrator(); };
+
+  /** Every difference between a file and this computer, with what makes it so. */
+  function planConfig(text: string): { changes: { text: string; make: () => void }[]; skipped: string[] } {
+    let config: ReturnType<typeof readConfig>;
+    try {
+      config = readConfig(text);
+    } catch (e) {
+      throw e instanceof ConfigProblem ? forbidden(e.message) : e;
+    }
+    const { settings: s, programs } = db;
+    const changes: { text: string; make: () => void }[] = [];
+    const skipped: string[] = [];
+    const onOff = (on: boolean) => (on ? 'On' : 'Off');
+    const differ = (from: unknown, to: unknown, text: string, make: () => void) => { if (to !== undefined && from !== to) changes.push({ text, make }); };
+    const { documents: d, fallback: f, limits: l, quickEntry: q } = config;
+    differ(s.suggestions, config.suggestions, `Let agents suggest better instructions: ${onOff(!!config.suggestions)}`, () => { s.suggestions = config.suggestions!; });
+    differ(s.documents.saveFromChat, d?.saveFromChat, `Save files from Chat: ${onOff(!!d?.saveFromChat)}`, () => { s.documents.saveFromChat = d!.saveFromChat!; });
+    differ(s.documents.keepRemovedDays, d?.keepRemovedDays, `Keep removed documents: ${d?.keepRemovedDays} days`, () => { s.documents.keepRemovedDays = d!.keepRemovedDays!; });
+    if (f) {
+      const backup = s.models.find((m) => m.name === f.model);
+      if (f.on && !backup) skipped.push(`The backup model ${f.model ?? ''} isn’t on this computer, so that setting stays as it is.`.replace('  ', ' '));
+      else if (f.on !== s.fallback.on || (f.on && backup!.id !== s.fallback.modelId)) changes.push({ text: `Backup model: ${f.on ? backup!.name : 'Off'}`, make: () => { s.fallback = { on: f.on, modelId: backup?.id }; } });
+    }
+    differ(s.keepAwake, config.keepAwake, `Keep this computer awake: ${{ never: 'Off', working: 'While agents work', always: 'Always' }[config.keepAwake ?? 'never']}`, () => { s.keepAwake = config.keepAwake!; });
+    differ(s.limits.agents, l?.agents, `Agents at the same time: ${agentLimitText(l?.agents ?? 0)}`, () => { s.limits.agents = l!.agents!; });
+    differ(s.limits.words, l?.words, `Length of an answer: ${l?.words ? `${l.words} words` : 'No limit'}`, () => { s.limits.words = l!.words!; });
+    if (q && (q.on !== s.quickEntry.on || q.keys !== s.quickEntry.keys)) changes.push({ text: `Quick entry: ${q.on ? q.keys : 'Off'}`, make: () => { s.quickEntry = q; } });
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    for (const { folder, sensitivity, can } of config.folders ?? []) {
+      const old = db.access.find((r): r is Extract<AccessRule, { kind: 'folder' }> => r.kind === 'folder' && same(r.folder, folder));
+      if (old && old.sensitivity === sensitivity && listPermissions(old.can) === listPermissions(can)) continue;
+      changes.push({
+        text: `${old ? 'Change' : 'Add'} the folder ${folder}: ${listPermissions(can) || 'No access'}${sensitivity === 'Confidential' ? ', confidential' : ''}`,
+        make: () => { if (old) Object.assign(old, { sensitivity, can, rev: old.rev + 1 }); else db.access.push({ kind: 'folder', id: nextId('rule'), folder, sensitivity, can, rev: 1 }); },
+      });
+    }
+    for (const { app, use, allowed } of config.apps ?? []) {
+      const old = db.access.find((r): r is Extract<AccessRule, { kind: 'app' }> => r.kind === 'app' && same(r.app, app));
+      if (old && old.allowed === allowed && old.use === use) continue;
+      changes.push({
+        text: `${old ? 'Change' : 'Add'} the app ${app}: ${allowed ? 'Allowed' : 'Not allowed'}`,
+        make: () => { if (old) Object.assign(old, { use, allowed, rev: old.rev + 1 }); else db.access.push({ kind: 'app', id: nextId('rule'), app, use, allowed, rev: 1 }); },
+      });
+    }
+    const p = config.programs;
+    differ(programs.policy, p?.policy, `When an agent wants to run a program: ${{ ask: 'Ask every time', list: 'Ask unless on this list', never: 'Never allow' }[p?.policy ?? 'ask']}`, () => { programs.policy = p!.policy; });
+    for (const { name, folder } of p?.list ?? []) {
+      if (programs.list.some((x) => same(x.name, name) && x.folder === folder)) continue;
+      changes.push({ text: `Allow the program ${name} in ${folder}`, make: () => { programs.list.push({ id: nextId('program'), name, folder }); } });
+    }
+    // The same line twice in a file is one change.
+    return { changes: changes.filter((c, i) => changes.findIndex((x) => x.text === c.text) === i), skipped };
   }
 
   const api: OrchestratorApi = {
@@ -1280,6 +1423,93 @@ export function createMockApi({ latency = () => 300 + Math.random() * 600, tick 
       applySetting(change, db.settings);
       db.settings.rev++;
       return { rev: db.settings.rev };
+    },
+
+    async *checkSystem() {
+      await wait();
+      me();
+      const { system, script } = db;
+      const { models, fallback } = db.settings;
+      const connected = !!script && !!system?.engine.online;
+      const NOT_TRIED = 'It can’t be tried until Orchestrator is connected to its engine.';
+      type Found = [status: 'ok' | 'problem' | 'unknown', text: string];
+      const checks: [id: string, name: string, find: () => Found][] = [
+        ['engine', 'Local engine', () => (connected ? ['ok', 'It is running.'] : system && script ? ['problem', 'It isn’t running. Start Orchestrator again.'] : ['unknown', 'Orchestrator isn’t connected to its engine yet.'])],
+        ['memory', 'Memory', () => (!system ? ['unknown', 'The memory of this computer can’t be read yet.'] : [system.memory.usedGB / system.memory.totalGB > 0.9 ? 'problem' : 'ok', `${system.memory.usedGB.toFixed(1)} of ${system.memory.totalGB} GB is in use.`])],
+        ['disk', 'Disk', () => (!system ? ['unknown', 'The disk of this computer can’t be read yet.'] : [system.disk.freeGB < 10 ? 'problem' : 'ok', `${system.disk.freeGB} GB is free.`])],
+        ...(models.length ? models.map((m): (typeof checks)[number] => [m.id, m.name, () => {
+          const why = modelProblem(m);
+          return why ? ['problem', why] : connected ? ['ok', 'It fits in memory and answered.'] : ['unknown', NOT_TRIED];
+        }]) : [['models', 'Models', () => ['problem', 'There are no models yet. Add one from a file.']] as (typeof checks)[number]]),
+        ...(fallback.on ? [['backup', 'Backup model', () => {
+          const backup = models.find((m) => m.id === fallback.modelId);
+          if (!backup || modelProblem(backup)) return ['problem', 'It can’t run, so nothing would take over. Choose another one.'];
+          return connected ? ['ok', `${backup.name} is ready to take over.`] : ['unknown', NOT_TRIED];
+        }] as (typeof checks)[number]] : []),
+      ];
+      for (const [id, name, find] of checks) {
+        yield { id, name, status: 'checking', text: 'Checking...' };
+        await sleep(tick / 3);
+        const [status, text] = find();
+        yield { id, name, status, text };
+      }
+      trace('Info', 'Engine', 'Checked this computer');
+    },
+    async createBackup(password) {
+      await wait();
+      needAdministrator();
+      if (password.length < MIN_PASSWORD) throw new ApiError('password', `Use at least ${MIN_PASSWORD} characters. No backup was made.`);
+      const text = await seal(backupData(), password);
+      log('Settings', 'Made a backup', 'Everything except the models, locked with a password.');
+      return { name: `Orchestrator-backup-${localDay(now())}.json`, text };
+    },
+    async openBackup(text, password) {
+      await wait();
+      needRestore();
+      const b = await unseal(text, password);
+      return { madeAt: b.madeAt, workspace: b.workspace, people: b.people.length, documents: b.docs.length, agents: b.agents.length, automations: b.automations.length, sessions: b.sessions.length };
+    },
+    async restoreBackup(text, password) {
+      await wait();
+      needRestore();
+      const { madeAt, counter: lastId, ...data } = await unseal(text, password);
+      for (const run of running.values()) run.stop();
+      // Lets the runs end while what they belong to is still here.
+      await sleep(0);
+      const { script, system } = db;
+      const { models } = db.settings;
+      const wanted = data.settings.models.find((m) => m.id === data.settings.fallback.modelId)?.name;
+      const backup = models.find((m) => m.name === wanted);
+      db = { ...data, currentUserId: '', script, system, settings: { ...data.settings, models, fallback: { on: data.settings.fallback.on && !!backup, modelId: backup?.id } } };
+      // New things must not get the id of something that was restored.
+      counter = Math.max(counter, lastId);
+      wrongTries = lockedUntil = 0;
+      line.move();
+      log('Settings', 'Restored a backup', `It was made ${formatWhen(madeAt, now())}.`, { who: { name: 'Orchestrator' } });
+    },
+    async exportConfig() {
+      await wait();
+      needAdministrator();
+      log('Settings', 'Exported the configuration');
+      return { name: `Orchestrator-config-${localDay(now())}.json`, text: writeConfig(db.settings, db.access, db.programs) };
+    },
+    async checkConfig(text) {
+      await wait();
+      needAdministrator();
+      const { changes, skipped } = planConfig(text);
+      return { changes: changes.map((c) => c.text), skipped };
+    },
+    async importConfig(text, password) {
+      await wait();
+      needAdministrator();
+      const { changes } = planConfig(text);
+      checkPassword(password, 'Nothing was changed.');
+      if (!changes.length) return;
+      for (const c of changes) c.make();
+      db.settings.rev++;
+      db.programs.rev++;
+      line.move();
+      log('Settings', 'Imported a configuration', `${changes.map((c) => c.text).join('. ')}.`);
     },
 
     async createAccount({ name, workspace, password }) {

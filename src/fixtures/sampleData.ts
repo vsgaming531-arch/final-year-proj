@@ -1,4 +1,4 @@
-import { advancedFor, slug, type MockAutomation, type MockDoc, type MockReview, type MockSession, type MockSkill, type MockState, type MockWork, type MockWorktree, type ToolPlan } from '../api/mock/state';
+import { advancedFor, slug, workSettings, type MockAutomation, type MockDoc, type MockReview, type MockSession, type MockSkill, type MockState, type MockWork, type MockWorktree, type ToolPlan } from '../api/mock/state';
 import { previousRuns } from '../domain/schedule';
 import type { AccessRule, Agent, Diff, Entry, LogLine, PastTurn, Review, RunInput, ToolEvent, When, Worktree } from '../domain/types';
 import { AUTOMATION_ANSWERS, INVOICE_FAILURE, note14, NOTE_14_LINES, PASSING_TESTS, readingTools, sampleScript, searchingTool, SENDING_TOOL, SHIFT_DESCRIPTION, SHIFT_INSTRUCTIONS, SHIFT_JOB, writingTool } from './script';
@@ -376,6 +376,7 @@ export function sampleState(now = new Date()): MockState {
       storage: { recycleSize: '1.2 GB', recycleFiles: 48, undoDays: 30 },
       suggestions: false,
       documents: { saveFromChat: true, keepRemovedDays: 30 },
+      ...workSettings(),
       rev: 1,
     },
     system: {

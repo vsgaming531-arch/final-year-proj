@@ -159,6 +159,8 @@ export type RunResult =
       findings: Finding[];
       file?: OutputFile;
       details: { model: string; check: string; time: string };
+      /** Set when the answer was longer than Settings allow. */
+      shortened?: { words: number; leftOut: number };
     }
   | { kind: 'files'; actionId: string; moved: number; folder: string; undone: boolean }
   | { kind: 'program'; output: string }
@@ -524,7 +526,39 @@ export interface Settings {
   storage: { recycleSize: string; recycleFiles: number; undoDays: number };
   suggestions: boolean;
   documents: { saveFromChat: boolean; keepRemovedDays: number };
+  /** The model that takes over when the chosen one can't run. */
+  fallback: { on: boolean; modelId?: string };
+  keepAwake: KeepAwake;
+  /** How many agents work at the same time, and how many words an answer may have. 0 means there is no limit. */
+  limits: { agents: number; words: number };
+  quickEntry: { on: boolean; keys: QuickKeys };
   rev: number;
+}
+export type KeepAwake = 'never' | 'working' | 'always';
+export type QuickKeys = 'Ctrl+Shift+Space' | 'Ctrl+Space' | 'Alt+Q';
+/** One thing that was tried on this computer. Sent as "checking" first, then again with the same id. */
+export interface SystemCheck {
+  id: string;
+  name: string;
+  /** "unknown" when nothing could try it. */
+  status: 'checking' | 'ok' | 'problem' | 'unknown';
+  text: string;
+}
+/** What is in a backup, to show before it replaces anything. */
+export interface BackupInfo {
+  madeAt: string;
+  workspace: string;
+  people: number;
+  documents: number;
+  agents: number;
+  automations: number;
+  sessions: number;
+}
+/** What importing a configuration would do, in plain words. */
+export interface ConfigPlan {
+  changes: string[];
+  /** What can't be used on this computer. */
+  skipped: string[];
 }
 export type SettingsChange =
   | { kind: 'role'; userId: string; role: Role }
@@ -534,6 +568,11 @@ export type SettingsChange =
   | { kind: 'suggestions'; on: boolean }
   | { kind: 'saveFromChat'; on: boolean }
   | { kind: 'keepRemoved'; days: number }
+  | { kind: 'fallback'; on: boolean; modelId?: string }
+  | { kind: 'keepAwake'; when: KeepAwake }
+  | { kind: 'maxAgents'; count: number }
+  | { kind: 'maxWords'; count: number }
+  | { kind: 'quickEntry'; on: boolean; keys: QuickKeys }
   /** Of whoever is signed in. */
   | { kind: 'profile'; name: string; avatar?: string };
 

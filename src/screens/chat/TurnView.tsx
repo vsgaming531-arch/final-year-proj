@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowRight, Check, FileText, FolderCheck, RotateCw, Shie
 import { useState } from 'react';
 import { useAction, useApi, useSession } from '../../api/hooks';
 import type { OutputFile, PendingAction, RunInput, RunResult } from '../../domain/types';
-import { canAdminister } from '../../domain/words';
+import { canAdminister, plural } from '../../domain/words';
 import { carryOn, setKept, setResult, setScope, startRun, useChat, useChatOptions, type Turn } from '../../state/chat';
 import { removeWithUndo } from '../../state/documents';
 import { showToast } from '../../state/ui';
@@ -187,6 +187,7 @@ function Answer({ turn, result }: { turn: Turn; result: Extract<RunResult, { kin
             ))}
           </ol>
         )}
+        {result.shortened && <p className="muted small">Shortened to {result.shortened.words} words, the limit in Settings.{result.shortened.leftOut > 0 && ` ${plural(result.shortened.leftOut, 'finding')} left out.`}</p>}
         {result.findings.length > 0 && <div><ScopeChip used={turn.input} scope={next} onChange={setScope} /></div>}
       </div>
       {result.file && <OutputCard file={result.file} runId={turn.runId!} onSaved={() => setResult(turn.key, { ...result, file: { ...result.file!, saved: true } })} />}

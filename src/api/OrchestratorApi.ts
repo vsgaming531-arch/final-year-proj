@@ -1,7 +1,7 @@
 import type {
-  AccessRule, Agent, AllowedProgram, AuditFilter, AuditReport, Automation, AutomationInput, AutomationRun, Dashboard, Diff, Doc, DocProgress, DocSource, Draft, DraftInput,
+  AccessRule, Agent, AllowedProgram, AuditFilter, AuditReport, Automation, AutomationInput, AutomationRun, BackupInfo, ConfigPlan, Dashboard, Diff, Doc, DocProgress, DocSource, Draft, DraftInput,
   LogFilter, LoginInfo, LogLine, ModelChoice, ModelProgress, NewAccount, ProgramPolicy, ProgramRules, RemovedDoc, Review, Role, RunEvent, RunInput, ScheduleCheck, Session, SessionDetail,
-  SessionFilter, Settings, SettingsChange, Skill, SkillState, StorageStats, SystemInfo, TestEvent, TextFile, ToolEvent, UpdateBatch, Usage, UsageRange, User, Worktree,
+  SessionFilter, Settings, SettingsChange, Skill, SkillState, StorageStats, SystemCheck, SystemInfo, TestEvent, TextFile, ToolEvent, UpdateBatch, Usage, UsageRange, User, Worktree,
 } from '../domain/types';
 
 /**
@@ -137,6 +137,22 @@ export interface OrchestratorApi {
   listPrograms(): Promise<ProgramRules>;
   /** Adding a program needs the password of the administrator. */
   savePrograms(list: AllowedProgram[], policy: ProgramPolicy, o: { rev: number; password?: string }): Promise<{ rev: number }>;
+  /** Tries the engine, the memory, the disk and every model. */
+  checkSystem(): AsyncIterable<SystemCheck>;
+
+  // Backup and configuration. For administrators.
+  /** Everything except the models, locked with this password. */
+  createBackup(password: string): Promise<TextFile>;
+  /** Also works on a computer that has no account yet, like `restoreBackup`. Changes nothing. */
+  openBackup(text: string, password: string): Promise<BackupInfo>;
+  /** Stops every run, replaces everything and ends the session. Models that are here stay. */
+  restoreBackup(text: string, password: string): Promise<void>;
+  /** Settings, folder access and allowed programs. Never holds people, documents or passwords. */
+  exportConfig(): Promise<TextFile>;
+  /** Says what `importConfig` would do. Changes nothing. */
+  checkConfig(text: string): Promise<ConfigPlan>;
+  /** Needs the password of the administrator. Anything the file leaves out stays as it is. */
+  importConfig(text: string, password: string): Promise<void>;
 }
 
 export type ApiErrorCode = 'no-account' | 'signed-out' | 'password' | 'locked' | 'not-allowed' | 'not-found' | 'conflict' | 'unavailable';

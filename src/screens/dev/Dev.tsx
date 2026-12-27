@@ -104,6 +104,7 @@ export const SCENARIOS: Scenario[] = [
   ...lists('Technical logs', '/audit?tab=logs', 'logs'),
   { name: 'Settings: normal', to: '/settings' },
   { name: 'Settings: changed by someone else', to: '/settings', role: 'Administrator', set: { editedElsewhere: true } },
+  { name: 'Settings: a model can’t run', to: '/settings?show=model-fallback', role: 'Administrator', set: { brokenModel: 'General assistant' } },
   { name: 'Settings: administrator', to: '/settings', role: 'Administrator' },
   ...lists('Settings', '/settings', 'settings', false),
 ];

@@ -1,8 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
-import { SessionProvider, useSession } from '../api/hooks';
+import { SessionProvider, useQuery, useSession } from '../api/hooks';
 import { ApiError } from '../api/OrchestratorApi';
+import { useKeepAwake } from '../state/awake';
 import { Toasts } from './overlays';
+import { QuickEntry } from './QuickEntry';
 import { Sidebar, useSidebar } from './Sidebar';
 
 /** Moves focus to the new screen when the path changes, so keyboard and screen reader users land there. */
@@ -19,6 +21,12 @@ function useFocusOnNavigate() {
 /** The frame around every screen except first run and logging in. It stays in place while the screen inside changes. */
 export function Shell() {
   return <SessionProvider><Frame /></SessionProvider>;
+}
+/** What Settings ask for on every screen. */
+function Everywhere() {
+  const settings = useQuery((api) => api.settings()).data;
+  useKeepAwake(settings?.keepAwake);
+  return settings?.quickEntry.on ? <QuickEntry keys={settings.quickEntry.keys} /> : null;
 }
 function Frame() {
   const session = useSession();
@@ -37,6 +45,7 @@ function Frame() {
         <Sidebar {...sidebar} />
         <div className="main"><div className="panel glass-panel"><Outlet /></div></div>
       </div>
+      <Everywhere />
       <Toasts />
     </>
   );

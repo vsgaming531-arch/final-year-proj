@@ -7,6 +7,7 @@ import { MODELS } from '../../domain/models';
 import type { ModelChoice, ModelProgress } from '../../domain/types';
 import { ActionError, Badge, Banner, Button, ProgressBar, Stepper, TextField } from '../../ui/basics';
 import { FileButton } from '../../ui/files';
+import { RestoreBackup } from '../settings/Backup';
 
 const STEPS = ['Your account', 'Choose a model'];
 const MAX_NAME = 60;
@@ -28,6 +29,7 @@ function AccountStep({ onDone }: { onDone: () => void }) {
   const [workspace, setWorkspace] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ name?: string; workspace?: string; password?: string }>({});
+  const [backup, setBackup] = useState<File>();
   const create = useAction((api) => api.createAccount({ name: name.trim(), workspace: workspace.trim(), password }));
   const submit = async () => {
     const found = { name: name.trim() ? undefined : 'Enter your name to continue.', workspace: workspace.trim() ? undefined : 'Give your workspace a name.', password: password.length < 10 ? 'Use at least 10 characters.' : undefined };
@@ -44,7 +46,9 @@ function AccountStep({ onDone }: { onDone: () => void }) {
           help="You need it to approve changes. Nobody else can see it." onChange={(e) => setPassword(e.target.value)} />
         <ActionError error={create.error} />
         <Button kind="primary" type="submit" className="start" busy={create.busy}>Create my account</Button>
+        <div className="stack g8"><p className="muted">Moving from another computer?</p><div><FileButton accept=".json" onFiles={([f]) => setBackup(f)}>Restore a backup</FileButton></div></div>
       </form>
+      {backup && <RestoreBackup fresh file={backup} onClose={() => setBackup(undefined)} />}
       <DeskPicture />
     </div>
   );

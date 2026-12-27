@@ -98,11 +98,16 @@ export interface MockState {
   script?: Script;
 }
 
+/** How Orchestrator works until someone changes it. */
+export const workSettings = (): Pick<Settings, 'fallback' | 'keepAwake' | 'limits' | 'quickEntry'> => ({
+  fallback: { on: false }, keepAwake: 'never', limits: { agents: 0, words: 0 }, quickEntry: { on: true, keys: 'Ctrl+Shift+Space' },
+});
+
 /** A computer where Orchestrator was just installed: no account and nothing in it. */
 export const emptyState = (): MockState => ({
   workspace: '', currentUserId: '', people: [], docs: [], removedDocs: [], agents: [], drafts: new Map(), reviews: new Map(), testResults: new Map(), updates: [],
   sessions: [], removedSessions: [], worktrees: [], automations: [], schedulerOn: true, skills: [], work: [], programs: { policy: 'ask', list: [], rev: 1 }, logs: [], activity: [], access: [], system: null,
-  settings: { models: [], storage: { recycleSize: '', recycleFiles: 0, undoDays: 30 }, suggestions: false, documents: { saveFromChat: true, keepRemovedDays: 30 }, rev: 1 },
+  settings: { models: [], storage: { recycleSize: '', recycleFiles: 0, undoDays: 30 }, suggestions: false, documents: { saveFromChat: true, keepRemovedDays: 30 }, ...workSettings(), rev: 1 },
 });
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

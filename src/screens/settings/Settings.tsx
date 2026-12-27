@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { useAction, useQuery, useSession } from '../../api/hooks';
 import { isConflict } from '../../api/OrchestratorApi';
 import { ROLES, type Person, type Role, type SettingsChange } from '../../domain/types';
+import { agentLimitText } from '../../domain/limits';
 import { canAdminister, plural } from '../../domain/words';
 import { setFullScreen, useFullScreen } from '../../state/fullscreen';
 import { showToast, usePreferences, type ThemeChoice } from '../../state/ui';
@@ -14,7 +15,9 @@ import { FileButton } from '../../ui/files';
 import { Confirm, Dialog } from '../../ui/overlays';
 import { Page } from '../../ui/Shell';
 import { AccessRows } from './AccessRows';
+import { BackupRows, ConfigRows } from './Backup';
 import { ProgramRows } from './Programs';
+import { AwakeRow, awakeWords, FallbackRows, LimitRows, QuickRows, wordLimitText } from './Work';
 
 function Section({ id, title, text, action, children }: { id: string; title: string; text: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -58,13 +61,14 @@ export function Settings() {
     return ok;
   };
   const reload = () => { change.clearError(); settings.retry(); };
+  const rows = s && { s, admin, busy: change.busy, apply };
   const me = s?.people.find((p) => p.id === session?.user.id);
   return (
     <Page title="Settings">
       <div className="cluster"><h1 className="grow">Settings</h1><Switch label="Advanced" on={advanced} onChange={setAdvanced} /></div>
       {!isConflict(change.error) && <ActionError error={change.error} />}
       <ConflictDialog error={change.error} mine={saved.mine.current} onReload={reload} />
-      {!s ? (settings.error ? <LoadError title="Settings couldn’t be opened" error={settings.error} retry={settings.retry} /> : <Loading text="Opening settings..." />) : (
+      {!s || !rows ? (settings.error ? <LoadError title="Settings couldn’t be opened" error={settings.error} retry={settings.retry} /> : <Loading text="Opening settings..." />) : (
         <>
           {me && <Section id="profile" title="Profile" text="Your name and picture are on your messages and in the audit log."><Profile key={me.id} person={me} busy={change.busy} onSave={(name, avatar) => apply({ kind: 'profile', name, avatar }, 'Your profile is saved.')} /></Section>}
           <Section id="models" title="Models" text="A model is the part that reads and writes for you. All of them run on this computer."
@@ -77,6 +81,10 @@ export function Settings() {
               </div>
             ))}
           </Section>
+          <Section id="model-fallback" title="Model fallback" text="Work goes on when a model can’t run, and you can check that everything runs properly here."><FallbackRows {...rows} /></Section>
+          <Section id="limits" title="Limits" text={admin ? 'Keep this computer fast and answers short.' : 'Only administrators can change these.'}><LimitRows {...rows} /></Section>
+          <Section id="awake" title="Power" text="Long work stops when a computer goes to sleep."><AwakeRow {...rows} /></Section>
+          <Section id="quick-entry" title="Quick entry" text="Press a few keys to send a request without leaving what you are doing."><QuickRows {...rows} /></Section>
           <Section id="people-and-roles" title="People and roles" text="Supervisors and administrators can approve agents, but never their own work."
             action={admin ? <Button onClick={() => setAdding(true)}><Plus aria-hidden />Add a person</Button> : <p className="muted small">Only administrators can change roles.</p>}>
             {s.people.map((p) => (
@@ -113,6 +121,12 @@ export function Settings() {
             <div className="row" style={{ minHeight: 64 }}><span className="grow strong">Undo history</span><span>Kept for {s.storage.undoDays} days</span></div>
             <div className="row" style={{ minHeight: 64 }}><span className="grow strong">Temporary files</span><span>Cleared when you exit</span></div>
           </Section>
+          <Section id="backup" title="Backup and transfer" text="Keep a copy of everything, or move it to another computer.">
+            {admin ? <BackupRows /> : <p className="row muted">Only administrators can make or restore a backup.</p>}
+          </Section>
+          <Section id="configuration" title="Configuration" text="Set up another computer the same way, without its people and documents.">
+            {admin ? <ConfigRows /> : <p className="row muted">Only administrators can export or import the configuration.</p>}
+          </Section>
           <Section id="suggestions" title="Suggestions" text="Off unless you turn it on. Every suggestion goes through the normal review.">
             <div className="row" style={{ minHeight: 68 }}><span className="grow"><span className="strong">Let agents suggest better instructions.</span> They can never change what they are allowed to do.</span>
               <Switch hideLabel label="Let agents suggest better instructions" on={s.suggestions} disabled={change.busy} onChange={(on) => void apply({ kind: 'suggestions', on }, on ? 'Agents can now suggest better instructions.' : 'Suggestions are off.')} /></div>
@@ -141,6 +155,11 @@ function inWords(c: SettingsChange, people: Person[]): string {
     case 'suggestions': return `Let agents suggest better instructions: ${onOff(c.on)}`;
     case 'saveFromChat': return `Save files from Chat: ${onOff(c.on)}`;
     case 'keepRemoved': return `Keep removed documents: ${c.days} days`;
+    case 'fallback': return `Use a backup model: ${onOff(c.on)}`;
+    case 'keepAwake': return `Keep this computer awake: ${awakeWords(c.when)}`;
+    case 'maxAgents': return `Agents at the same time: ${agentLimitText(c.count)}`;
+    case 'maxWords': return `Length of an answer: ${wordLimitText(c.count)}`;
+    case 'quickEntry': return `Quick entry: ${c.on ? c.keys : 'Off'}`;
     case 'profile': return `Display name: ${c.name}`;
   }
 }
